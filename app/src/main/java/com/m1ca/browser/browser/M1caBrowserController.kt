@@ -472,7 +472,11 @@ class M1caBrowserController(
     fun clearAiChat() {
         chatMessages.clear()
         chatMessages.add(
-            AiChatMessage("Chat cleared. Ask anything about your active page or launch an Agent workflow.", false, "m1ca Rust AI")
+            AiChatMessage(
+                text = "Chat cleared. Ask anything about your active page or launch an Agent workflow.",
+                isUser = false,
+                meta = "m1ca Rust AI"
+            )
         )
     }
 
