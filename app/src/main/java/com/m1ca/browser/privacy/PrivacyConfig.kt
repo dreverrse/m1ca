@@ -2,6 +2,7 @@ package com.m1ca.browser.privacy
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.m1ca.browser.data.VibeMode
 import java.util.concurrent.ConcurrentHashMap
 
 class PrivacyConfig(context: Context) {
@@ -63,6 +64,26 @@ class PrivacyConfig(context: Context) {
         get() = prefs.getBoolean("desktop_mode", false)
         set(v) = prefs.edit().putBoolean("desktop_mode", v).apply()
 
+    var smartWebDarkMode: Boolean
+        get() = prefs.getBoolean("smart_web_dark", false)
+        set(v) = prefs.edit().putBoolean("smart_web_dark", v).apply()
+
+    var immersiveMode: Boolean
+        get() = prefs.getBoolean("immersive_mode", false)
+        set(v) = prefs.edit().putBoolean("immersive_mode", v).apply()
+
+    var bionicReadingEnabled: Boolean
+        get() = prefs.getBoolean("bionic_reading", true)
+        set(v) = prefs.edit().putBoolean("bionic_reading", v).apply()
+
+    var weatherCity: String
+        get() = prefs.getString("weather_city", "Jakarta") ?: "Jakarta"
+        set(v) = prefs.edit().putString("weather_city", v).apply()
+
+    var vibeMode: VibeMode
+        get() = VibeMode.fromName(prefs.getString("vibe_mode", VibeMode.NORMAL.name))
+        set(v) = prefs.edit().putString("vibe_mode", v.name).apply()
+
     var searchEngine: SearchEngine
         get() = SearchEngine.fromName(prefs.getString("search_engine", SearchEngine.GOOGLE.name))
         set(v) = prefs.edit().putString("search_engine", v.name).apply()
@@ -86,10 +107,6 @@ class PrivacyConfig(context: Context) {
     var aiModelName: String
         get() = prefs.getString("ai_model", "gpt-4o-mini").orEmpty()
         set(v) = prefs.edit().putString("ai_model", v.trim().ifEmpty { "gpt-4o-mini" }).apply()
-
-    var proActive: Boolean
-        get() = prefs.getBoolean("m1ca_pro", false)
-        set(v) = prefs.edit().putBoolean("m1ca_pro", v).apply()
 
     fun clearSessionOverrides() {
         sessionAllowedHttpHosts.clear()

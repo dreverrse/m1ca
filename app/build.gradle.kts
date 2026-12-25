@@ -11,8 +11,8 @@ android {
         applicationId = "com.m1ca.browser"
         minSdk = 26
         targetSdk = 34
-        versionCode = (project.findProperty("vcode") as String?)?.toIntOrNull() ?: 3
-        versionName = (project.findProperty("vname") as String?) ?: "3.0.0"
+        versionCode = (project.findProperty("vcode") as String?)?.toIntOrNull() ?: 1
+        versionName = (project.findProperty("vname") as String?) ?: "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -28,6 +28,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

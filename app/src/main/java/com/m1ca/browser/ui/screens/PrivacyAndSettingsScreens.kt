@@ -30,18 +30,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.m1ca.browser.browser.M1caBrowserController
+import com.m1ca.browser.data.LiveFeedsEngine
+import com.m1ca.browser.data.VibeMode
 import com.m1ca.browser.design.IconsaxGlyph
 import com.m1ca.browser.design.IconsaxIcon
+import com.m1ca.browser.design.JetBrainsMonoFamily
 import com.m1ca.browser.design.M1caColors
 import com.m1ca.browser.design.M1caLogoBadge
 import com.m1ca.browser.design.M1caRadius
@@ -92,26 +88,26 @@ fun PrivacyDashboardScreen(
         Spacer(Modifier.height(12.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             GlassCard(modifier = Modifier.weight(1f), contentPadding = PaddingValues(14.dp)) {
-                Text("${controller.sessionHttpsUpgrades}", style = MaterialTheme.typography.titleLarge)
+                Text("${controller.sessionHttpsUpgrades}", style = MaterialTheme.typography.titleLarge.copy(fontFamily = JetBrainsMonoFamily))
                 Text("HTTPS Upgrades", style = MaterialTheme.typography.labelSmall)
             }
             GlassCard(modifier = Modifier.weight(1f), contentPadding = PaddingValues(14.dp)) {
-                Text("${controller.adBlockEngine.builtInCount()}+", style = MaterialTheme.typography.titleLarge)
+                Text("${controller.adBlockEngine.builtInCount()}+", style = MaterialTheme.typography.titleLarge.copy(fontFamily = JetBrainsMonoFamily))
                 Text("Rust Filter Rules", style = MaterialTheme.typography.labelSmall)
             }
         }
 
         Spacer(Modifier.height(14.dp))
         GlassCard {
-            GlassToggle(adBlock, { adBlock = it; cfg.adBlockEnabled = it; controller.applyPrivacySettings(true) }, title = "Ad & Tracker Blocker", subtitle = "Rust-accelerated network domain blocker")
-            GlassToggle(httpsOnly, { httpsOnly = it; cfg.httpsOnly = it; controller.applyPrivacySettings(true) }, title = "HTTPS-Only Mode", subtitle = "Upgrade HTTP & block mixed subresources")
-            GlassToggle(antiFp, { antiFp = it; cfg.antiFingerprint = it; controller.applyPrivacySettings(true) }, title = "Anti-Fingerprinting & Anti-WebRTC", subtitle = "Reduced UA, Canvas/WebGL noise & IP block")
+            GlassToggle(adBlock, { adBlock = it; cfg.adBlockEnabled = it; controller.applyPrivacySettings(true) }, title = "Ad & Tracker Blocker", subtitle = "Rust-accelerated network blocker")
+            GlassToggle(httpsOnly, { httpsOnly = it; cfg.httpsOnly = it; controller.applyPrivacySettings(true) }, title = "HTTPS-Only Mode", subtitle = "Upgrade HTTP & block insecure subresources")
+            GlassToggle(antiFp, { antiFp = it; cfg.antiFingerprint = it; controller.applyPrivacySettings(true) }, title = "Anti-Fingerprinting & Anti-WebRTC", subtitle = "Reduced UA, Canvas/WebGL noise & IP shield")
             GlassToggle(antiShot, { antiShot = it; cfg.antiScreenshot = it; controller.applyPrivacySettings() }, title = "Anti-Screenshot (FLAG_SECURE)", subtitle = "Hide app preview in Android Recents")
             GlassToggle(wipeOnBg, { wipeOnBg = it; cfg.autoWipeOnBackground = it; controller.bumpConfigRevision() }, title = "Auto-Wipe on Background", subtitle = "Shred session whenever you switch apps")
         }
 
         Spacer(Modifier.height(12.dp))
-        NavLinkCard("AdBlock Settings", "Custom blocked & allowed domains + cosmetic filters", IconsaxGlyph.SHIELD_TICK) {
+        NavLinkCard("AdBlock Settings", "Persisted custom block/allow domains + cosmetic filter", IconsaxGlyph.SHIELD_TICK) {
             onNavigate(M1caScreen.ADBLOCK_SETTINGS)
         }
         Spacer(Modifier.height(8.dp))
@@ -168,48 +164,34 @@ fun AdBlockSettingsScreen(
             .padding(horizontal = M1caSpacing.lg)
             .padding(bottom = 28.dp)
     ) {
-        SubPageHeader("AdBlock Settings", "${controller.adBlockEngine.builtInCount()}+ domains • ${M1caRustCore.engineLabel}", onBack)
+        SubPageHeader("AdBlock Settings", "${controller.adBlockEngine.builtInCount()}+ rules • Custom lists saved locally", onBack)
 
         GlassCard {
-            GlassToggle(adBlock, { adBlock = it; cfg.adBlockEnabled = it; controller.applyPrivacySettings(true) }, title = "Network Ad & Tracker Blocking", subtitle = "Blocks ad requests before they touch the network")
+            GlassToggle(adBlock, { adBlock = it; cfg.adBlockEnabled = it; controller.applyPrivacySettings(true) }, title = "Network Ad & Tracker Blocking", subtitle = "Blocks ad requests before hitting network")
             GlassToggle(cosmetic, { cosmetic = it; cfg.cosmeticFilterEnabled = it; controller.applyPrivacySettings(true) }, title = "Cosmetic Element Hiding", subtitle = "Collapses empty ad slots & sticky banners")
-            GlassToggle(sanitizer, { sanitizer = it; cfg.urlSanitizerEnabled = it; controller.bumpConfigRevision() }, title = "Rust URL Tracking Stripper", subtitle = "Strips utm_*, fbclid, gclid, ttclid & si params")
+            GlassToggle(sanitizer, { sanitizer = it; cfg.urlSanitizerEnabled = it; controller.bumpConfigRevision() }, title = "Rust URL Tracking Stripper", subtitle = "Strips utm_*, fbclid, gclid, ttclid & si")
         }
 
         Spacer(Modifier.height(14.dp))
         GlassCard {
-            Text("Custom Domain Rules", style = MaterialTheme.typography.titleMedium)
+            Text("Persisted Custom Domain Rules", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
-            Text("Block or allowlist any host (e.g. ads.example.com).", style = MaterialTheme.typography.bodyMedium)
+            Text("Saved locally to device storage so rules persist across restarts.", style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(10.dp))
 
             ModalInputField("Domain", customInput, { customInput = it }, "tracker.example.com")
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GlassButton(
-                    "Block",
-                    {
-                        if (customInput.isNotBlank()) {
-                            controller.adBlockEngine.addCustomBlock(customInput)
-                            customInput = ""
-                            rulesVer++
-                        }
-                    },
-                    Modifier.weight(1f),
-                    variant = GlassButtonVariant.Danger
-                )
-                GlassButton(
-                    "Allow",
-                    {
-                        if (customInput.isNotBlank()) {
-                            controller.adBlockEngine.allowDomain(customInput)
-                            customInput = ""
-                            rulesVer++
-                        }
-                    },
-                    Modifier.weight(1f),
-                    variant = GlassButtonVariant.PrimaryWhite
-                )
+                GlassButton("Block", {
+                    if (customInput.isNotBlank()) {
+                        controller.adBlockEngine.addCustomBlock(customInput); customInput = ""; rulesVer++
+                    }
+                }, Modifier.weight(1f), variant = GlassButtonVariant.Danger)
+                GlassButton("Allow", {
+                    if (customInput.isNotBlank()) {
+                        controller.adBlockEngine.allowDomain(customInput); customInput = ""; rulesVer++
+                    }
+                }, Modifier.weight(1f), variant = GlassButtonVariant.PrimaryWhite)
             }
 
             if (customBlocked.isNotEmpty()) {
@@ -221,7 +203,7 @@ fun AdBlockSettingsScreen(
             }
             if (customAllowed.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
-                Text("ALLOWLISTED", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Emerald))
+                Text("ALLOWLISTED SITES", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Emerald))
                 customAllowed.forEach { d ->
                     RuleItemRow(d) { controller.adBlockEngine.removeAllowedDomain(d); rulesVer++ }
                 }
@@ -232,12 +214,8 @@ fun AdBlockSettingsScreen(
 
 @Composable
 private fun RuleItemRow(domain: String, onRemove: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(domain, style = MaterialTheme.typography.bodyMedium.copy(color = M1caColors.TextPrimary))
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(domain, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.TextPrimary))
         IconsaxIcon(IconsaxGlyph.CLOSE, 16.dp, M1caColors.TextSecondary, Modifier.clickable(onClick = onRemove))
     }
 }
@@ -254,6 +232,7 @@ fun WebsitePermissionsScreen(
     var popups by remember(rev) { mutableStateOf(cfg.blockPopups) }
     var autoplay by remember(rev) { mutableStateOf(cfg.blockAutoplay) }
     var desktop by remember(rev) { mutableStateOf(cfg.desktopMode) }
+    var smartDark by remember(rev) { mutableStateOf(cfg.smartWebDarkMode) }
     val httpHosts = remember(rev) { cfg.sessionAllowedHttpHosts.sorted() }
 
     Column(
@@ -264,13 +243,14 @@ fun WebsitePermissionsScreen(
             .padding(horizontal = M1caSpacing.lg)
             .padding(bottom = 28.dp)
     ) {
-        SubPageHeader("Website Permissions", "Strict sandbox defaults for all webpages", onBack)
+        SubPageHeader("Website Permissions", "Strict sandbox defaults for all sites", onBack)
 
         GlassCard {
-            GlassToggle(js, { js = it; cfg.javaScriptEnabled = it; controller.applyPrivacySettings(true) }, title = "JavaScript Execution", subtitle = "Disable for ultra-fast reading & max security")
+            GlassToggle(js, { js = it; cfg.javaScriptEnabled = it; controller.applyPrivacySettings(true) }, title = "JavaScript Execution", subtitle = "Disable for ultra-light & max security")
             GlassToggle(cookies3p, { cookies3p = it; cfg.blockThirdPartyCookies = it; controller.applyPrivacySettings(true) }, title = "Block Third-Party Cookies", subtitle = "Stops cross-site tracking cookies")
             GlassToggle(popups, { popups = it; cfg.blockPopups = it; controller.applyPrivacySettings(true) }, title = "Block Pop-ups & Pop-unders", subtitle = "Prevents unsolicited windows")
-            GlassToggle(autoplay, { autoplay = it; cfg.blockAutoplay = it; controller.applyPrivacySettings(true) }, title = "Block Media Autoplay", subtitle = "Requires user gesture for audio/video")
+            GlassToggle(autoplay, { autoplay = it; cfg.blockAutoplay = it; controller.applyPrivacySettings(true) }, title = "Block Media Autoplay", subtitle = "Requires tap before media playback")
+            GlassToggle(smartDark, { smartDark = it; cfg.smartWebDarkMode = it; controller.applyPrivacySettings(false) }, title = "Smart Web Dark Mode", subtitle = "Softly darkens bright white websites")
             GlassToggle(desktop, { desktop = it; cfg.desktopMode = it; controller.applyPrivacySettings(true) }, title = "Desktop Mode", subtitle = "Generic Linux Chrome User-Agent")
         }
 
@@ -302,15 +282,15 @@ fun WebsitePermissionsScreen(
 
 @Composable
 private fun LockedRow(label: String, state: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, style = MaterialTheme.typography.bodyMedium.copy(color = M1caColors.TextPrimary))
-        Text(state, style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.Emerald))
+        Text(state, style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.Emerald))
     }
 }
 
+/**
+ * Clean Settings Screen — 100% free & open, zero m1ca MAX / paywall bloat!
+ */
 @Composable
 fun SettingsScreen(
     controller: M1caBrowserController,
@@ -319,7 +299,11 @@ fun SettingsScreen(
     val rev = controller.configRevision
     val cfg = controller.config
     var showEngineModal by remember { mutableStateOf(false) }
+    var showVibeModal by remember { mutableStateOf(false) }
+    var showCityModal by remember { mutableStateOf(false) }
     var showAiModal by remember { mutableStateOf(false) }
+    var smartDark by remember(rev) { mutableStateOf(cfg.smartWebDarkMode) }
+    var bionicDefault by remember(rev) { mutableStateOf(cfg.bionicReadingEnabled) }
 
     Column(
         modifier = Modifier
@@ -329,37 +313,24 @@ fun SettingsScreen(
             .padding(horizontal = M1caSpacing.lg)
             .padding(bottom = M1caSpacing.FloatingNavClearance)
     ) {
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(18.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            M1caLogoBadge(size = 40.dp, cornerRadius = 11.dp)
+            M1caLogoBadge(size = 42.dp, cornerRadius = 12.dp)
             Spacer(Modifier.width(12.dp))
             Column {
-                Text("m1ca Settings", style = MaterialTheme.typography.headlineMedium)
-                Text(M1caRustCore.engineLabel, style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlueSoft))
+                Text("m1ca v1.0.0", style = MaterialTheme.typography.headlineMedium)
+                Text(M1caRustCore.engineLabel, style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.SkyBlueSoft))
             }
         }
 
-        Spacer(Modifier.height(16.dp))
-        GlassCard(highlighted = true, onClick = { onNavigate(M1caScreen.M1CA_PRO) }) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconsaxIcon(IconsaxGlyph.CROWN, 22.dp, M1caColors.SkyBlue)
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(if (cfg.proActive) "m1ca MAX (Active)" else "m1ca MAX", style = MaterialTheme.typography.titleMedium)
-                    Text("Unlock custom AI profiles & advanced agent tools", style = MaterialTheme.typography.bodyMedium)
-                }
-                IconsaxIcon(IconsaxGlyph.ARROW_RIGHT, 15.dp, M1caColors.TextSecondary)
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(18.dp))
         Text("PRIVACY & ENGINE", style = MaterialTheme.typography.labelSmall)
         Spacer(Modifier.height(8.dp))
         NavLinkCard("Privacy Dashboard", "${controller.sessionAdsBlocked} blocked • Ephemeral active", IconsaxGlyph.SHIELD_TICK) {
             onNavigate(M1caScreen.PRIVACY_DASHBOARD)
         }
         Spacer(Modifier.height(8.dp))
-        NavLinkCard("AdBlock Settings", "${controller.adBlockEngine.builtInCount()}+ Rust rules + custom lists", IconsaxGlyph.CPU) {
+        NavLinkCard("AdBlock Settings", "${controller.adBlockEngine.builtInCount()}+ Rust rules + persisted custom lists", IconsaxGlyph.CPU) {
             onNavigate(M1caScreen.ADBLOCK_SETTINGS)
         }
         Spacer(Modifier.height(8.dp))
@@ -368,19 +339,35 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(16.dp))
-        Text("SEARCH & AI", style = MaterialTheme.typography.labelSmall)
+        Text("BROWSING & PERSONALIZATION", style = MaterialTheme.typography.labelSmall)
         Spacer(Modifier.height(8.dp))
-        NavLinkCard("Default Search Engine", remember(rev) { cfg.searchEngine.displayName } + " (incl. Google & Private)", IconsaxGlyph.SEARCH) {
+        NavLinkCard("Default Search Engine", remember(rev) { cfg.searchEngine.displayName } + " (Google + Private)", IconsaxGlyph.SEARCH) {
             showEngineModal = true
         }
         Spacer(Modifier.height(8.dp))
+        NavLinkCard("Vibe Mode", "${controller.vibeMode.label} — ${controller.vibeMode.tagline}", IconsaxGlyph.FLASH) {
+            showVibeModal = true
+        }
+        Spacer(Modifier.height(8.dp))
+        NavLinkCard("Home Weather City", "${controller.weather.city} (${controller.weather.temperatureC}°C • Open-Meteo)", IconsaxGlyph.CLOUD_SUNNY) {
+            showCityModal = true
+        }
+        Spacer(Modifier.height(8.dp))
+        GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
+            GlassToggle(smartDark, { smartDark = it; cfg.smartWebDarkMode = it; controller.applyPrivacySettings(false) }, title = "Smart Web Dark Mode", subtitle = "Automatically darken bright white sites")
+            GlassToggle(bionicDefault, { bionicDefault = it; cfg.bionicReadingEnabled = it; controller.bumpConfigRevision() }, title = "Bionic Reading by Default", subtitle = "Bold word anchors for 2× faster reading")
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Text("AI & WALKTHROUGH", style = MaterialTheme.typography.labelSmall)
+        Spacer(Modifier.height(8.dp))
         NavLinkCard(
-            "AI Engine & BYOK Key",
-            if (remember(rev) { cfg.aiEndpointUrl.isNotBlank() && cfg.aiApiKey.isNotBlank() }) "Connected (${cfg.aiModelName})" else "On-Device Rust AI (Zero cloud)",
+            "AI Engine (Optional BYOK)",
+            if (remember(rev) { cfg.aiEndpointUrl.isNotBlank() && cfg.aiApiKey.isNotBlank() }) "Connected (${cfg.aiModelName})" else "100% On-Device Rust AI",
             IconsaxGlyph.MAGIC_STAR
         ) { showAiModal = true }
         Spacer(Modifier.height(8.dp))
-        NavLinkCard("Replay Onboarding", "View m1ca visual introduction", IconsaxGlyph.EXPLORE) {
+        NavLinkCard("Replay Onboarding", "View m1ca introduction screens", IconsaxGlyph.EXPLORE) {
             onNavigate(M1caScreen.WELCOME)
         }
 
@@ -399,15 +386,9 @@ fun SettingsScreen(
             SearchEngine.entries.forEach { engine ->
                 val active = cfg.searchEngine == engine
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(M1caRadius.sm))
-                        .clickable {
-                            cfg.searchEngine = engine
-                            controller.bumpConfigRevision()
-                            showEngineModal = false
-                        }
-                        .padding(vertical = 10.dp, horizontal = 8.dp),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(M1caRadius.sm)).clickable {
+                        cfg.searchEngine = engine; controller.bumpConfigRevision(); showEngineModal = false
+                    }.padding(vertical = 10.dp, horizontal = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -421,16 +402,51 @@ fun SettingsScreen(
         }
     }
 
+    if (showVibeModal) {
+        GlassModal("Vibe Mode", { showVibeModal = false }) {
+            VibeMode.entries.forEach { mode ->
+                val active = controller.vibeMode == mode
+                Row(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(M1caRadius.sm)).clickable {
+                        controller.applyVibeMode(mode); showVibeModal = false
+                    }.padding(vertical = 10.dp, horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(mode.label, style = MaterialTheme.typography.titleMedium)
+                        Text(mode.tagline, style = MaterialTheme.typography.labelSmall)
+                    }
+                    if (active) IconsaxIcon(IconsaxGlyph.TICK_CIRCLE, 18.dp, M1caColors.Emerald)
+                }
+            }
+        }
+    }
+
+    if (showCityModal) {
+        GlassModal("Weather City", { showCityModal = false }, subtitle = "No GPS required.") {
+            LiveFeedsEngine.CITY_PRESETS.forEach { preset ->
+                val active = preset.name.equals(controller.weather.city, true)
+                Row(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(M1caRadius.sm)).clickable {
+                        controller.setWeatherCity(preset.name); showCityModal = false
+                    }.padding(vertical = 9.dp, horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(preset.name, style = MaterialTheme.typography.titleMedium)
+                    if (active) IconsaxIcon(IconsaxGlyph.TICK_CIRCLE, 17.dp, M1caColors.Emerald)
+                }
+            }
+        }
+    }
+
     if (showAiModal) {
         var endpoint by remember { mutableStateOf(cfg.aiEndpointUrl) }
         var key by remember { mutableStateOf(cfg.aiApiKey) }
         var model by remember { mutableStateOf(cfg.aiModelName) }
 
-        GlassModal(
-            title = "AI Engine (BYOK Optional)",
-            subtitle = "Leave blank to run 100% on-device with Rust. Or attach any HTTPS OpenAI-compatible chat endpoint.",
-            onDismiss = { showAiModal = false }
-        ) {
+        GlassModal("AI Engine (BYOK Optional)", { showAiModal = false }, subtitle = "Leave blank to stay 100% on-device with Rust.") {
             ModalInputField("Endpoint URL", endpoint, { endpoint = it }, "https://api.openai.com/v1/chat/completions")
             Spacer(Modifier.height(10.dp))
             ModalInputField("API Key", key, { key = it }, "sk-…")
@@ -439,147 +455,12 @@ fun SettingsScreen(
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 GlassButton("On-Device", {
-                    cfg.aiEndpointUrl = ""
-                    cfg.aiApiKey = ""
-                    controller.bumpConfigRevision()
-                    showAiModal = false
+                    cfg.aiEndpointUrl = ""; cfg.aiApiKey = ""; controller.bumpConfigRevision(); showAiModal = false
                 }, Modifier.weight(1f), variant = GlassButtonVariant.SecondaryGlass)
                 GlassButton("Save", {
-                    cfg.aiEndpointUrl = endpoint
-                    cfg.aiApiKey = key
-                    cfg.aiModelName = model
-                    controller.bumpConfigRevision()
-                    showAiModal = false
+                    cfg.aiEndpointUrl = endpoint; cfg.aiApiKey = key; cfg.aiModelName = model; controller.bumpConfigRevision(); showAiModal = false
                 }, Modifier.weight(1f), variant = GlassButtonVariant.PrimaryWhite)
             }
-        }
-    }
-}
-
-/**
- * Dedicated m1ca MAX / Pro Screen — faithfully styled after Screen 6 of the reference image:
- * Atmospheric blurred sky-blue cloud header fading smoothly into matte #111214 charcoal,
- * centered m1ca logo, serif italic title, smoked-glass card with pure white pill button & tick list.
- */
-@Composable
-fun M1caProScreen(
-    controller: M1caBrowserController,
-    onBack: () -> Unit
-) {
-    val rev = controller.configRevision
-    var proActive by remember(rev) { mutableStateOf(controller.config.proActive) }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(M1caColors.Canvas)
-    ) {
-        // Atmospheric blue-sky cloud backdrop fading seamlessly into #111214 (matching screen 6 of reference!)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(310.dp)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFF4A78A8),
-                            Color(0xFF6B93BA).copy(alpha = 0.72f),
-                            Color(0xFF2B3B4E).copy(alpha = 0.55f),
-                            M1caColors.Canvas
-                        )
-                    )
-                )
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = M1caSpacing.xl, vertical = M1caSpacing.lg),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconsaxIcon(IconsaxGlyph.ARROW_LEFT, 20.dp, M1caColors.PureWhite, Modifier.clickable(onClick = onBack))
-                Text(
-                    "Close  →",
-                    style = MaterialTheme.typography.labelLarge.copy(color = M1caColors.PureWhite),
-                    modifier = Modifier.clickable(onClick = onBack)
-                )
-            }
-
-            Spacer(Modifier.height(26.dp))
-            M1caLogoBadge(size = 64.dp, cornerRadius = 18.dp)
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = "m1ca MAX",
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontFamily = FontFamily.Serif,
-                    fontStyle = FontStyle.Italic,
-                    fontSize = 26.sp,
-                    color = M1caColors.PureWhite
-                )
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "Browse faster with native Rust,\nzero ads, and on-device AI",
-                style = MaterialTheme.typography.bodyMedium.copy(color = M1caColors.TextPrimary.copy(alpha = 0.85f)),
-                textAlign = TextAlign.Center
-            )
-
-            Spacer(Modifier.height(22.dp))
-
-            // Main Smoked-Glass MAX Card (exact reference match)
-            GlassCard(highlighted = true, cornerRadius = 22.dp, contentPadding = PaddingValues(20.dp)) {
-                Text(
-                    text = "MAX",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontFamily = FontFamily.Serif,
-                        fontStyle = FontStyle.Italic
-                    )
-                )
-                Spacer(Modifier.height(4.dp))
-                Text("Everything unlocked locally — zero accounts, zero tracking.", style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    text = "Free Local Edition",
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold)
-                )
-                Spacer(Modifier.height(16.dp))
-
-                GlassButton(
-                    text = if (proActive) "MAX Activated" else "Activate MAX Locally",
-                    onClick = {
-                        proActive = !proActive
-                        controller.config.proActive = proActive
-                        controller.bumpConfigRevision()
-                    },
-                    variant = GlassButtonVariant.PrimaryWhite,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Spacer(Modifier.height(18.dp))
-                listOf(
-                    "Rust Native Ad & Tracker Blocker (300+ rules)",
-                    "Split-View Dual Browser & Live Element Zapper",
-                    "Real-time Page X-Ray & Ephemeral Tab Spaces",
-                    "On-Device AI Summary + Optional BYOK LLM",
-                    "Zero telemetry, zero accounts, auto-wipe on exit"
-                ).forEach { feat ->
-                    Row(
-                        modifier = Modifier.padding(vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconsaxIcon(IconsaxGlyph.TICK_CIRCLE, 16.dp, M1caColors.TextSecondary)
-                        Spacer(Modifier.width(10.dp))
-                        Text(feat, style = MaterialTheme.typography.bodyMedium.copy(color = M1caColors.TextPrimary))
-                    }
-                }
-            }
-            Spacer(Modifier.height(20.dp))
         }
     }
 }
@@ -588,10 +469,7 @@ fun M1caProScreen(
 private fun SubPageHeader(title: String, subtitle: String, onBack: () -> Unit) {
     Spacer(Modifier.height(16.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onBack),
-            contentAlignment = Alignment.Center
-        ) {
+        Box(modifier = Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
             IconsaxIcon(IconsaxGlyph.ARROW_LEFT, 19.dp, M1caColors.TextPrimary)
         }
         Spacer(Modifier.width(8.dp))

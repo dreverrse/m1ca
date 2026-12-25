@@ -1,6 +1,7 @@
 package com.m1ca.browser.data
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -12,12 +13,25 @@ enum class TabSpace(val label: String) {
     GHOST("Ghost")
 }
 
+enum class VibeMode(val label: String, val tagline: String) {
+    NORMAL("Balanced", "Full web + Rust privacy shield"),
+    STUDY("Study", "Hides feed distractions & optimizes reading"),
+    CINEMA("Cinema", "Immersive fullscreen + dark web + max adblock"),
+    GHOST("Ghost", "No-JS + auto-wipe on background + zero trace");
+
+    companion object {
+        fun fromName(name: String?): VibeMode = entries.firstOrNull { it.name == name } ?: NORMAL
+    }
+}
+
+@Immutable
 data class Bookmark(
     val title: String,
     val url: String,
     val createdAt: Long = System.currentTimeMillis()
 )
 
+@Immutable
 data class HistoryEntry(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
@@ -25,6 +39,7 @@ data class HistoryEntry(
     val visitedAt: Long = System.currentTimeMillis()
 )
 
+@Immutable
 data class DownloadRecord(
     val id: String = UUID.randomUUID().toString(),
     val fileName: String,
@@ -33,6 +48,19 @@ data class DownloadRecord(
     val sizeBytes: Long,
     val status: String,
     val createdAt: Long = System.currentTimeMillis()
+)
+
+/**
+ * Offline Glass Knowledge Clip — stores title, direct answer, key points, and clean URL locally.
+ */
+@Immutable
+data class KnowledgeCard(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val url: String,
+    val directAnswer: String,
+    val bullets: List<String>,
+    val savedAt: Long = System.currentTimeMillis()
 )
 
 class BookmarkStore(private val storageFile: File) {
@@ -106,9 +134,7 @@ class BookmarkStore(private val storageFile: File) {
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
                     val url = o.optString("url", "").trim()
-                    if (url.isNotEmpty()) {
-                        add(Bookmark(o.optString("title", url).ifBlank { url }, url, o.optLong("createdAt", 0L)))
-                    }
+                    if (url.isNotEmpty()) add(Bookmark(o.optString("title", url).ifBlank { url }, url, o.optLong("createdAt", 0L)))
                 }
             }
         }
@@ -151,9 +177,7 @@ class DownloadStore(private val storageFile: File) {
     }
 
     @Synchronized
-    fun remove(id: String) {
-        save(getAll().filterNot { it.id == id })
-    }
+    fun remove(id: String) = save(getAll().filterNot { it.id == id })
 
     @Synchronized
     fun clearAll() {
@@ -172,6 +196,74 @@ class DownloadStore(private val storageFile: File) {
                     put("sizeBytes", it.sizeBytes)
                     put("status", it.status)
                     put("createdAt", it.createdAt)
+                })
+            }
+            storageFile.parentFile?.mkdirs()
+            storageFile.writeText(arr.toString(), Charsets.UTF_8)
+        }
+    }
+}
+
+class KnowledgeStore(private val storageFile: File) {
+
+    constructor(context: Context) : this(File(context.filesDir, "m1ca_knowledge.json"))
+
+    @Synchronized
+    fun getAll(): List<KnowledgeCard> {
+        if (!storageFile.exists()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(storageFile.readText(Charsets.UTF_8))
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val bArr = o.optJSONArray("bullets") ?: JSONArray()
+                    val bullets = buildList {
+                        for (j in 0 until bArr.length()) {
+                            val s = bArr.optString(j).trim()
+                            if (s.isNotEmpty()) add(s)
+                        }
+                    }
+                    add(
+                        KnowledgeCard(
+                            id = o.optString("id", UUID.randomUUID().toString()),
+                            title = o.optString("title", "Saved Clip"),
+                            url = o.optString("url", ""),
+                            directAnswer = o.optString("directAnswer", ""),
+                            bullets = bullets,
+                            savedAt = o.optLong("savedAt", 0L)
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    @Synchronized
+    fun saveCard(card: KnowledgeCard) {
+        val current = getAll().filterNot { it.url == card.url }.toMutableList()
+        current.add(0, card)
+        persist(current.take(60))
+    }
+
+    @Synchronized
+    fun remove(id: String) = persist(getAll().filterNot { it.id == id })
+
+    @Synchronized
+    fun clearAll() {
+        if (storageFile.exists()) runCatching { storageFile.delete() }
+    }
+
+    private fun persist(list: List<KnowledgeCard>) {
+        runCatching {
+            val arr = JSONArray()
+            list.forEach {
+                arr.put(JSONObject().apply {
+                    put("id", it.id)
+                    put("title", it.title)
+                    put("url", it.url)
+                    put("directAnswer", it.directAnswer)
+                    put("bullets", JSONArray(it.bullets))
+                    put("savedAt", it.savedAt)
                 })
             }
             storageFile.parentFile?.mkdirs()

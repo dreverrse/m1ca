@@ -1,7 +1,9 @@
 package com.m1ca.browser.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -10,11 +12,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,15 +56,19 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.m1ca.browser.design.IconsaxGlyph
 import com.m1ca.browser.design.IconsaxIcon
+import com.m1ca.browser.design.JetBrainsMonoFamily
 import com.m1ca.browser.design.M1caColors
 import com.m1ca.browser.design.M1caRadius
 import com.m1ca.browser.design.M1caSpacing
 import com.m1ca.browser.design.SmokedGlassBox
+import com.m1ca.browser.design.springClickable
+import java.util.Locale
 
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
+    useBackdropBlur: Boolean = false,
     cornerRadius: Dp = M1caRadius.md,
     contentPadding: PaddingValues = PaddingValues(M1caSpacing.lg),
     onClick: (() -> Unit)? = null,
@@ -68,15 +76,17 @@ fun GlassCard(
 ) {
     val border by animateColorAsState(
         targetValue = if (highlighted) M1caColors.GlassBorderStrong else M1caColors.GlassBorder,
-        animationSpec = tween(180),
+        animationSpec = tween(160),
         label = "cardBorder"
     )
     val shape = RoundedCornerShape(cornerRadius)
     SmokedGlassBox(
-        modifier = modifier.then(if (onClick != null) Modifier.clip(shape).clickable(onClick = onClick) else Modifier),
+        modifier = modifier.then(if (onClick != null) Modifier.clip(shape).springClickable(onClick = onClick) else Modifier),
         shape = shape,
         surfaceColor = if (highlighted) M1caColors.SmokeGlassStrong else M1caColors.SmokeGlass,
-        borderColor = border
+        borderColor = border,
+        useBackdropBlur = useBackdropBlur,
+        shadowElevation = if (highlighted) 12.dp else 6.dp
     ) {
         Column(
             modifier = Modifier
@@ -97,21 +107,21 @@ fun GlassCapsule(
 ) {
     val bg by animateColorAsState(
         targetValue = if (selected) M1caColors.PureWhite else M1caColors.SmokeGlassSubtle,
-        animationSpec = tween(170),
+        animationSpec = tween(160),
         label = "capBg"
     )
     val border by animateColorAsState(
         targetValue = if (selected) M1caColors.PureWhite else M1caColors.GlassBorder,
-        animationSpec = tween(170),
+        animationSpec = tween(160),
         label = "capBorder"
     )
     val shape = RoundedCornerShape(M1caRadius.capsule)
     SmokedGlassBox(
-        modifier = modifier.then(if (onClick != null) Modifier.clip(shape).clickable(onClick = onClick) else Modifier),
+        modifier = modifier.then(if (onClick != null) Modifier.clip(shape).springClickable(onClick = onClick) else Modifier),
         shape = shape,
         surfaceColor = bg,
         borderColor = border,
-        shadowElevation = if (selected) 8.dp else 4.dp
+        shadowElevation = if (selected) 8.dp else 3.dp
     ) {
         Box(modifier = Modifier.padding(contentPadding), contentAlignment = Alignment.Center) {
             content()
@@ -121,9 +131,6 @@ fun GlassCapsule(
 
 enum class GlassButtonVariant { PrimaryWhite, SecondaryGlass, Danger }
 
-/**
- * Primary button matches the signature pure-white high-contrast pill from the reference screenshots.
- */
 @Composable
 fun GlassButton(
     text: String,
@@ -156,29 +163,26 @@ fun GlassButton(
     SmokedGlassBox(
         modifier = modifier
             .clip(shape)
-            .clickable(enabled = enabled, onClick = onClick),
+            .springClickable(enabled = enabled, onClick = onClick),
         shape = shape,
         surfaceColor = bg,
         borderColor = border,
-        shadowElevation = if (variant == GlassButtonVariant.PrimaryWhite) 12.dp else 6.dp
+        shadowElevation = if (variant == GlassButtonVariant.PrimaryWhite) 12.dp else 5.dp
     ) {
         Row(
             modifier = Modifier
-                .padding(horizontal = 20.dp, vertical = 14.dp)
+                .padding(horizontal = 20.dp, vertical = 13.dp)
                 .align(Alignment.Center),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
             if (glyph != null) {
-                IconsaxIcon(glyph = glyph, size = 17.dp, tint = fg)
+                IconsaxIcon(glyph = glyph, size = 16.dp, tint = fg)
                 Spacer(Modifier.width(8.dp))
             }
             Text(
                 text = text,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    color = fg,
-                    fontWeight = FontWeight.SemiBold
-                )
+                style = MaterialTheme.typography.labelLarge.copy(color = fg, fontWeight = FontWeight.SemiBold)
             )
         }
     }
@@ -194,17 +198,17 @@ fun GlassToggle(
 ) {
     val trackBg by animateColorAsState(
         targetValue = if (checked) M1caColors.PureWhite else M1caColors.SmokeGlassSubtle,
-        animationSpec = tween(170),
+        animationSpec = tween(160),
         label = "toggleTrack"
     )
     val thumbColor by animateColorAsState(
         targetValue = if (checked) M1caColors.OnWhite else M1caColors.TextSecondary,
-        animationSpec = tween(170),
+        animationSpec = tween(160),
         label = "toggleThumb"
     )
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 20.dp else 2.dp,
-        animationSpec = tween(170),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
         label = "toggleOffset"
     )
 
@@ -248,11 +252,6 @@ fun GlassToggle(
     }
 }
 
-/**
- * Signature floating smoked-glass composer modeled directly after the reference prompt card:
- * Top text area + bottom bar with '+' frosted circle, mode/engine pill ('Google >' / 'Auto >'),
- * and crisp pure-white circular '↑' send button.
- */
 @Composable
 fun M1caFloatingComposer(
     value: String,
@@ -273,12 +272,13 @@ fun M1caFloatingComposer(
     SmokedGlassBox(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clip(shape).clickable(onClick = onClick) else Modifier),
+            .then(if (onClick != null) Modifier.clip(shape).springClickable(onClick = onClick) else Modifier),
         shape = shape,
         surfaceColor = M1caColors.SmokeGlass,
         borderColor = M1caColors.GlassBorderStrong,
+        useBackdropBlur = true,
         shadowElevation = 18.dp,
-        blurRadius = 22.dp
+        blurRadius = 20.dp
     ) {
         Column(
             modifier = Modifier
@@ -296,11 +296,7 @@ fun M1caFloatingComposer(
                     )
                 } else {
                     if (value.isEmpty()) {
-                        Text(
-                            text = placeholder,
-                            style = MaterialTheme.typography.bodyLarge.copy(color = M1caColors.TextMuted),
-                            maxLines = 2
-                        )
+                        Text(placeholder, style = MaterialTheme.typography.bodyLarge.copy(color = M1caColors.TextMuted), maxLines = 2)
                     }
                     BasicTextField(
                         value = value,
@@ -316,16 +312,12 @@ fun M1caFloatingComposer(
             }
 
             Spacer(Modifier.height(14.dp))
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (onAttachClick != null) {
                         Box(
                             modifier = Modifier
@@ -333,7 +325,7 @@ fun M1caFloatingComposer(
                                 .clip(CircleShape)
                                 .background(M1caColors.WhiteGlassFill)
                                 .border(1.dp, M1caColors.GlassBorder, CircleShape)
-                                .clickable(onClick = onAttachClick),
+                                .springClickable(onClick = onAttachClick),
                             contentAlignment = Alignment.Center
                         ) {
                             IconsaxIcon(IconsaxGlyph.ADD, size = 15.dp, tint = M1caColors.TextPrimary)
@@ -345,26 +337,22 @@ fun M1caFloatingComposer(
                             .clip(RoundedCornerShape(M1caRadius.capsule))
                             .background(M1caColors.CanvasDeep.copy(alpha = 0.65f))
                             .border(1.dp, M1caColors.GlassBorder, RoundedCornerShape(M1caRadius.capsule))
-                            .clickable(onClick = onModeClick)
+                            .springClickable(onClick = onModeClick)
                             .padding(horizontal = 11.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = modeLabel,
-                            style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.TextPrimary)
-                        )
+                        Text(modeLabel, style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.TextPrimary))
                         Spacer(Modifier.width(4.dp))
                         IconsaxIcon(IconsaxGlyph.ARROW_RIGHT, size = 11.dp, tint = M1caColors.TextSecondary)
                     }
                 }
 
-                // Signature pure white circle with upward arrow from reference screenshot
                 Box(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
                         .background(if (canSubmit || readOnly) M1caColors.PureWhite else M1caColors.WhiteGlassFill)
-                        .clickable(enabled = canSubmit || onClick != null) {
+                        .springClickable(enabled = canSubmit || onClick != null) {
                             if (readOnly && onClick != null) onClick() else onSubmit()
                         },
                     contentAlignment = Alignment.Center
@@ -386,14 +374,16 @@ fun GlassSearchBar(
     onValueChange: (String) -> Unit,
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
-    placeholder: String = "Search Google or type URL…"
+    placeholder: String = "Search Google or type URL…",
+    useBackdropBlur: Boolean = true
 ) {
     val shape = RoundedCornerShape(M1caRadius.capsule)
     SmokedGlassBox(
         modifier = modifier.fillMaxWidth(),
         shape = shape,
         surfaceColor = M1caColors.SmokeGlassStrong,
-        borderColor = if (value.isNotEmpty()) M1caColors.GlassBorderStrong else M1caColors.GlassBorder
+        borderColor = if (value.isNotEmpty()) M1caColors.GlassBorderStrong else M1caColors.GlassBorder,
+        useBackdropBlur = useBackdropBlur
     ) {
         Row(
             modifier = Modifier
@@ -474,10 +464,7 @@ fun AIMessageBubble(
                 if (!actionLabel.isNullOrBlank() && onActionClick != null) {
                     Spacer(Modifier.height(10.dp))
                     GlassCapsule(selected = true, onClick = onActionClick) {
-                        Text(
-                            text = actionLabel,
-                            style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.OnWhite)
-                        )
+                        Text(actionLabel, style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.OnWhite))
                     }
                 }
             }
@@ -494,7 +481,7 @@ enum class M1caNavTab(val label: String, val glyph: Char) {
 }
 
 /**
- * Clean floating smoked-glass capsule navigation using Iconsax icons.
+ * 120fps Floating Smoked-Glass Capsule Navigation with a physics-driven sliding active white pill.
  */
 @Composable
 fun FloatingNavigation(
@@ -503,6 +490,9 @@ fun FloatingNavigation(
     modifier: Modifier = Modifier
 ) {
     val capsuleShape = RoundedCornerShape(M1caRadius.capsule)
+    val tabs = M1caNavTab.entries
+    val activeIdx = tabs.indexOf(activeTab).coerceAtLeast(0)
+
     SmokedGlassBox(
         modifier = modifier
             .fillMaxWidth()
@@ -510,49 +500,72 @@ fun FloatingNavigation(
         shape = capsuleShape,
         surfaceColor = M1caColors.CapsuleGlass,
         borderColor = M1caColors.GlassBorderStrong,
+        useBackdropBlur = true,
         shadowElevation = 20.dp,
         blurRadius = 22.dp
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .height(54.dp)
+                .padding(5.dp)
         ) {
-            M1caNavTab.entries.forEach { tab ->
-                val selected = tab == activeTab
-                val bg by animateColorAsState(
-                    targetValue = if (selected) M1caColors.PureWhite else Color.Transparent,
-                    animationSpec = tween(180),
-                    label = "navBg"
-                )
-                val fg by animateColorAsState(
-                    targetValue = if (selected) M1caColors.OnWhite else M1caColors.TextSecondary,
-                    animationSpec = tween(180),
-                    label = "navFg"
-                )
+            val slotWidth = maxWidth / tabs.size
+            val indicatorOffset by animateDpAsState(
+                targetValue = slotWidth * activeIdx,
+                animationSpec = spring(
+                    dampingRatio = 0.80f,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                label = "navSlidingPill"
+            )
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(capsuleShape)
-                        .background(bg)
-                        .clickable { onSelect(tab) }
-                        .padding(vertical = 7.dp, horizontal = 2.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    IconsaxIcon(glyph = tab.glyph, size = 18.dp, tint = fg)
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = tab.label,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = fg,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+            // Physically sliding pure-white active pill
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(slotWidth)
+                    .fillMaxHeight()
+                    .clip(capsuleShape)
+                    .background(M1caColors.PureWhite)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tabs.forEach { tab ->
+                    val selected = tab == activeTab
+                    val fg by animateColorAsState(
+                        targetValue = if (selected) M1caColors.OnWhite else M1caColors.TextSecondary,
+                        animationSpec = tween(160),
+                        label = "navFg"
                     )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(capsuleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { onSelect(tab) }
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        IconsaxIcon(glyph = tab.glyph, size = 18.dp, tint = fg)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = fg,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -582,6 +595,7 @@ fun BrowserToolbar(
         shape = RoundedCornerShape(M1caRadius.capsule),
         surfaceColor = M1caColors.SmokeGlassStrong,
         borderColor = M1caColors.GlassBorderStrong,
+        useBackdropBlur = true,
         shadowElevation = 12.dp
     ) {
         Row(
@@ -600,7 +614,7 @@ fun BrowserToolbar(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(M1caRadius.capsule))
-                    .clickable(onClick = onShieldClick)
+                    .springClickable(onClick = onShieldClick)
                     .padding(horizontal = 5.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -609,7 +623,11 @@ fun BrowserToolbar(
                     Spacer(Modifier.width(3.dp))
                     Text(
                         text = if (blockedCount > 99) "99+" else "$blockedCount",
-                        style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Emerald, fontWeight = FontWeight.Bold)
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            color = M1caColors.Emerald,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     )
                 }
             }
@@ -632,13 +650,15 @@ fun BrowserToolbar(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = displayUrl.ifBlank { "Search Google or enter URL" },
-                    style = MaterialTheme.typography.bodyMedium.copy(color = M1caColors.TextPrimary),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = JetBrainsMonoFamily,
+                        color = M1caColors.TextPrimary
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
-            // Unique m1ca Live Element Zapper button
             Box(
                 modifier = Modifier
                     .padding(start = 4.dp)
@@ -646,7 +666,7 @@ fun BrowserToolbar(
                     .clip(CircleShape)
                     .background(if (zapModeActive) M1caColors.SkyBlueFill else Color.Transparent)
                     .border(1.dp, if (zapModeActive) M1caColors.SkyBlueBorder else Color.Transparent, CircleShape)
-                    .clickable(onClick = onZapToggle),
+                    .springClickable(onClick = onZapToggle),
                 contentAlignment = Alignment.Center
             ) {
                 IconsaxIcon(
@@ -662,36 +682,31 @@ fun BrowserToolbar(
                     .size(26.dp)
                     .clip(RoundedCornerShape(7.dp))
                     .border(1.2.dp, M1caColors.GlassBorderStrong, RoundedCornerShape(7.dp))
-                    .clickable(onClick = onTabsClick),
+                    .springClickable(onClick = onTabsClick),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "$tabCount",
-                    style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary, fontWeight = FontWeight.Bold)
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = JetBrainsMonoFamily,
+                        color = M1caColors.TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
                 )
             }
 
-            ToolbarGlyphBtn(
-                glyph = IconsaxGlyph.MORE,
-                tint = M1caColors.TextSecondary,
-                onClick = onMoreClick
-            )
+            ToolbarGlyphBtn(glyph = IconsaxGlyph.MORE, tint = M1caColors.TextSecondary, onClick = onMoreClick)
         }
     }
 }
 
 @Composable
-private fun ToolbarGlyphBtn(
-    glyph: Char,
-    tint: Color,
-    enabled: Boolean = true,
-    onClick: () -> Unit
-) {
+private fun ToolbarGlyphBtn(glyph: Char, tint: Color, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(30.dp)
             .clip(CircleShape)
-            .clickable(enabled = enabled, onClick = onClick),
+            .springClickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         IconsaxIcon(glyph = glyph, size = 17.dp, tint = tint)
@@ -716,10 +731,7 @@ fun BrowserTabCard(
         contentPadding = PaddingValues(14.dp),
         onClick = onSelect
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconsaxIcon(
                 glyph = if (isHttps) IconsaxGlyph.LOCK else IconsaxGlyph.UNLOCK,
                 size = 15.dp,
@@ -730,23 +742,18 @@ fun BrowserTabCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = title.ifBlank { "New Tab" },
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            color = if (isActive) M1caColors.PureWhite else M1caColors.TextPrimary
-                        ),
+                        style = MaterialTheme.typography.titleMedium.copy(color = if (isActive) M1caColors.PureWhite else M1caColors.TextPrimary),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = spaceName,
-                        style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlueSoft)
-                    )
+                    Text(spaceName, style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlueSoft))
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = url,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -754,22 +761,17 @@ fun BrowserTabCard(
             if (blockedCount > 0) {
                 Text(
                     text = "${blockedCount}×",
-                    style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Emerald),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.Emerald),
                     modifier = Modifier.padding(end = 8.dp)
                 )
             }
-            IconsaxIcon(
-                glyph = IconsaxGlyph.CLOSE,
-                size = 18.dp,
-                tint = M1caColors.TextSecondary,
-                modifier = Modifier.clickable(onClick = onClose)
-            )
+            IconsaxIcon(IconsaxGlyph.CLOSE, 18.dp, M1caColors.TextSecondary, Modifier.clickable(onClick = onClose))
         }
     }
 }
 
 /**
- * Smoked-glass Privacy Analytics Card with subtle emerald pulse sparkline inspired by screen 5 of the design reference.
+ * Privacy Analytics Card with live Data Saved (MB) & Time Saved (s) counter + emerald sparkline.
  */
 @Composable
 fun PrivacyStatusCard(
@@ -780,40 +782,34 @@ fun PrivacyStatusCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    GlassCard(
-        modifier = modifier,
-        highlighted = true,
-        onClick = onClick
-    ) {
+    val mbSaved = remember(adsBlocked) { String.format(Locale.ROOT, "%.1f MB", adsBlocked * 0.085) }
+    val secSaved = remember(adsBlocked) { String.format(Locale.ROOT, "%.1fs", adsBlocked * 0.14) }
+
+    GlassCard(modifier = modifier, highlighted = true, onClick = onClick) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconsaxIcon(IconsaxGlyph.SHIELD_TICK, size = 20.dp, tint = M1caColors.Emerald)
+                IconsaxIcon(IconsaxGlyph.SHIELD_TICK, size = 19.dp, tint = M1caColors.Emerald)
                 Spacer(Modifier.width(8.dp))
                 Column {
                     Text("m1ca Shield", style = MaterialTheme.typography.titleMedium)
-                    Text(rustLabel, style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlueSoft))
+                    Text(rustLabel, style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.SkyBlueSoft))
                 }
             }
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(M1caRadius.capsule))
                     .background(M1caColors.EmeraldFill)
-                    .padding(horizontal = 9.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 9.dp, vertical = 4.dp)
             ) {
-                Text(
-                    text = if (httpsOnly) "HTTPS-Only" else "Protected",
-                    style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Emerald)
-                )
+                Text(if (httpsOnly) "HTTPS-Only" else "Shield ON", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Emerald))
             }
         }
 
         Spacer(Modifier.height(12.dp))
-
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -822,62 +818,36 @@ fun PrivacyStatusCard(
             Column {
                 Text(
                     text = "$adsBlocked",
-                    style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.SemiBold)
+                    style = MaterialTheme.typography.displaySmall.copy(fontFamily = JetBrainsMonoFamily)
                 )
-                Text("trackers & ads neutralized", style = MaterialTheme.typography.labelSmall)
+                Text("trackers blocked • $mbSaved & $secSaved saved", style = MaterialTheme.typography.labelSmall)
             }
 
-            // Minimal emerald sparkline chart (matching screen 5 of reference)
-            Canvas(
-                modifier = Modifier
-                    .width(120.dp)
-                    .height(40.dp)
-            ) {
-                val points = listOf(0.75f, 0.55f, 0.65f, 0.35f, 0.45f, 0.2f, 0.12f)
-                val stepX = size.width / (points.size - 1)
+            Canvas(modifier = Modifier.width(104.dp).height(38.dp)) {
+                val pts = listOf(0.76f, 0.54f, 0.64f, 0.34f, 0.44f, 0.2f, 0.12f)
+                val dx = size.width / (pts.size - 1)
                 val path = Path()
-                val fillPath = Path()
-                points.forEachIndexed { i, yRatio ->
-                    val x = i * stepX
-                    val y = size.height * yRatio
+                val fill = Path()
+                pts.forEachIndexed { i, r ->
+                    val x = i * dx
+                    val y = size.height * r
                     if (i == 0) {
-                        path.moveTo(x, y)
-                        fillPath.moveTo(x, size.height)
-                        fillPath.lineTo(x, y)
+                        path.moveTo(x, y); fill.moveTo(x, size.height); fill.lineTo(x, y)
                     } else {
-                        path.lineTo(x, y)
-                        fillPath.lineTo(x, y)
+                        path.lineTo(x, y); fill.lineTo(x, y)
                     }
                 }
-                fillPath.lineTo(size.width, size.height)
-                fillPath.close()
-
-                drawPath(
-                    path = fillPath,
-                    brush = Brush.verticalGradient(
-                        listOf(M1caColors.Emerald.copy(alpha = 0.25f), Color.Transparent)
-                    )
-                )
-                drawPath(
-                    path = path,
-                    color = M1caColors.Emerald,
-                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-                )
-                drawCircle(
-                    color = M1caColors.Emerald,
-                    radius = 3.5.dp.toPx(),
-                    center = Offset(size.width, size.height * points.last())
-                )
+                fill.lineTo(size.width, size.height); fill.close()
+                drawPath(fill, Brush.verticalGradient(listOf(M1caColors.Emerald.copy(alpha = 0.25f), Color.Transparent)))
+                drawPath(path, M1caColors.Emerald, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+                drawCircle(M1caColors.Emerald, 3.2.dp.toPx(), Offset(size.width, size.height * pts.last()))
             }
         }
 
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text("$paramsStripped URL trackers stripped", style = MaterialTheme.typography.labelSmall)
-            Text("Ephemeral • Zero telemetry", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextSecondary))
+        Spacer(Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("$paramsStripped URL trackers stripped", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily))
+            Text("Ephemeral • Zero trace", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextSecondary))
         }
     }
 }
@@ -889,33 +859,23 @@ fun GlassBottomSheet(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.65f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss
-                ),
+                .background(Color.Black.copy(alpha = 0.62f))
+                .clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss),
             contentAlignment = Alignment.BottomCenter
         ) {
             val shape = RoundedCornerShape(topStart = M1caRadius.sheet, topEnd = M1caRadius.sheet)
             SmokedGlassBox(
                 modifier = modifier
                     .fillMaxWidth()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {}
-                    ),
+                    .clickable(remember { MutableInteractionSource() }, null, onClick = {}),
                 shape = shape,
                 surfaceColor = M1caColors.SmokeGlassStrong,
                 borderColor = M1caColors.GlassBorderStrong,
+                useBackdropBlur = true,
                 shadowElevation = 24.dp
             ) {
                 Column(
@@ -938,16 +898,11 @@ fun GlassBottomSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(title, style = MaterialTheme.typography.titleLarge)
-                        IconsaxIcon(
-                            IconsaxGlyph.CLOSE,
-                            size = 20.dp,
-                            tint = M1caColors.TextSecondary,
-                            modifier = Modifier.clickable(onClick = onDismiss)
-                        )
+                        IconsaxIcon(IconsaxGlyph.CLOSE, 20.dp, M1caColors.TextSecondary, Modifier.clickable(onClick = onDismiss))
                     }
                     Spacer(Modifier.height(14.dp))
                     content()
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(10.dp))
                 }
             }
         }
@@ -969,25 +924,17 @@ fun GlassModal(
             shape = shape,
             surfaceColor = M1caColors.SmokeGlassStrong,
             borderColor = M1caColors.GlassBorderStrong,
+            useBackdropBlur = true,
             shadowElevation = 24.dp
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(M1caSpacing.xl)
-            ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(M1caSpacing.xl)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(title, style = MaterialTheme.typography.titleLarge)
-                    IconsaxIcon(
-                        IconsaxGlyph.CLOSE,
-                        size = 19.dp,
-                        tint = M1caColors.TextSecondary,
-                        modifier = Modifier.clickable(onClick = onDismiss)
-                    )
+                    IconsaxIcon(IconsaxGlyph.CLOSE, 19.dp, M1caColors.TextSecondary, Modifier.clickable(onClick = onDismiss))
                 }
                 if (!subtitle.isNullOrBlank()) {
                     Spacer(Modifier.height(6.dp))

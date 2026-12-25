@@ -12,56 +12,58 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import com.m1ca.browser.R
 
-/**
- * Authentic Iconsax glyph set sourced directly from
- * https://github.com/luisDanielRoviraContreras/flutter_iconsax (fonts/iconsax.ttf).
- */
 object IconsaxGlyph {
-    const val HOME: Char = '\ueab2'              // home_2
-    const val EXPLORE: Char = '\uea16'           // discover_1
-    const val MAGIC_STAR: Char = '\ueaed'        // magic_star
-    const val MAGIC_PEN: Char = '\ueaec'         // magicpen
-    const val FLASH: Char = '\uea58'             // flash_1
-    const val BOOK: Char = '\ue96a'              // book_1
-    const val BOOKMARK: Char = '\ue96c'          // bookmark_2
-    const val SETTINGS: Char = '\uebde'          // setting_2
-    const val SHIELD_TICK: Char = '\uebea'       // shield_tick
-    const val LOCK: Char = '\ueae4'              // lock_1
-    const val UNLOCK: Char = '\uec51'            // unlock
-    const val SEARCH: Char = '\uebcc'            // search_normal_1
-    const val ARROW_LEFT: Char = '\ue931'        // arrow_left_2
-    const val ARROW_RIGHT: Char = '\ue936'       // arrow_right_3
-    const val ARROW_UP: Char = '\ue93e'          // arrow_up
-    const val REFRESH: Char = '\ueba6'           // refresh_2
-    const val ADD: Char = '\ue908'               // add
-    const val CLOSE: Char = '\ue9c8'             // close_circle
-    const val TRASH: Char = '\uec44'             // trash
-    const val COPY: Char = '\ue9ea'              // copy
-    const val TICK_CIRCLE: Char = '\uec32'       // tick_circle
-    const val CROWN: Char = '\ue9f4'             // crown_1
-    const val CLOCK: Char = '\ue9c6'             // clock
-    const val DOWNLOAD: Char = '\uea1e'          // document_download
-    const val DOCUMENT_TEXT: Char = '\uea26'     // document_text
-    const val TASK_SQUARE: Char = '\uec25'       // task_square
-    const val TABS: Char = '\uea33'              // element_3
-    const val SPLIT_VIEW: Char = '\uebb8'        // row_vertical
-    const val MORE: Char = '\ueb37'              // more
-    const val SEND: Char = '\uebda'              // send_2
-    const val EYE: Char = '\uea47'               // eye
-    const val ACTIVITY: Char = '\ue907'          // activity
-    const val CHART: Char = '\ue9b8'             // chart_2
-    const val BROOM: Char = '\ue97b'             // broom
-    const val MONITOR: Char = '\ueb33'           // monitor
-    const val CODE: Char = '\ue9d8'              // code
-    const val LAYER: Char = '\ueacf'             // layer
-    const val RADAR: Char = '\ueb8b'             // radar_2
-    const val CPU: Char = '\ue9ee'               // cpu
-    const val GLOBAL: Char = '\uea86'            // global
+    const val HOME: Char = '\ueab2'
+    const val EXPLORE: Char = '\uea16'
+    const val MAGIC_STAR: Char = '\ueaed'
+    const val MAGIC_PEN: Char = '\ueaec'
+    const val FLASH: Char = '\uea58'
+    const val BOOK: Char = '\ue96a'
+    const val BOOKMARK: Char = '\ue96c'
+    const val SETTINGS: Char = '\uebde'
+    const val SHIELD_TICK: Char = '\uebea'
+    const val LOCK: Char = '\ueae4'
+    const val UNLOCK: Char = '\uec51'
+    const val SEARCH: Char = '\uebcc'
+    const val ARROW_LEFT: Char = '\ue931'
+    const val ARROW_RIGHT: Char = '\ue936'
+    const val ARROW_UP: Char = '\ue93e'
+    const val REFRESH: Char = '\ueba6'
+    const val ADD: Char = '\ue908'
+    const val CLOSE: Char = '\ue9c8'
+    const val TRASH: Char = '\uec44'
+    const val COPY: Char = '\ue9ea'
+    const val TICK_CIRCLE: Char = '\uec32'
+    const val CLOCK: Char = '\ue9c6'
+    const val DOWNLOAD: Char = '\uea1e'
+    const val DOCUMENT_TEXT: Char = '\uea26'
+    const val TASK_SQUARE: Char = '\uec25'
+    const val TABS: Char = '\uea33'
+    const val SPLIT_VIEW: Char = '\uebb8'
+    const val MORE: Char = '\ueb37'
+    const val SEND: Char = '\uebda'
+    const val EYE: Char = '\uea47'
+    const val EYE_SLASH: Char = '\uea48'
+    const val ACTIVITY: Char = '\ue907'
+    const val BROOM: Char = '\ue97b'
+    const val MONITOR: Char = '\ueb33'
+    const val CODE: Char = '\ue9d8'
+    const val LAYER: Char = '\ueacf'
+    const val RADAR: Char = '\ueb8b'
+    const val CPU: Char = '\ue9ee'
+    const val GLOBAL: Char = '\uea86'
+    const val SUN: Char = '\uec1d'
+    const val CLOUD_SUNNY: Char = '\ue9d7'
+    const val MOON: Char = '\ueb36'
+    const val SHARE: Char = '\uebe5'
+    const val VOLUME_HIGH: Char = '\uec6d'
+    const val VOLUME_SLASH: Char = '\uec71'
+    const val MAXIMIZE: Char = '\ueafa'
+    const val NOTE_FAVORITE: Char = '\ueb51'
+    const val CLIPBOARD: Char = '\ue9c4'
 }
 
-val IconsaxFontFamily: FontFamily = FontFamily(
-    Font(resId = R.font.iconsax)
-)
+val IconsaxFontFamily: FontFamily = FontFamily(Font(resId = R.font.iconsax))
 
 @Composable
 fun IconsaxIcon(

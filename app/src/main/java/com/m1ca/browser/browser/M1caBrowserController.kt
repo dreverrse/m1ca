@@ -2,29 +2,35 @@ package com.m1ca.browser.browser
 
 import android.app.DownloadManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.speech.tts.TextToSpeech
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
 import android.webkit.URLUtil
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.webkit.ScriptHandler
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import com.m1ca.browser.ai.AgentTaskRecord
 import com.m1ca.browser.ai.AgentTaskStatus
@@ -33,12 +39,18 @@ import com.m1ca.browser.ai.M1caAiEngine
 import com.m1ca.browser.ai.PageSnapshot
 import com.m1ca.browser.ai.PageSummaryResult
 import com.m1ca.browser.ai.ResearchBrief
+import com.m1ca.browser.data.AiNewsItem
 import com.m1ca.browser.data.Bookmark
 import com.m1ca.browser.data.BookmarkStore
 import com.m1ca.browser.data.DownloadRecord
 import com.m1ca.browser.data.DownloadStore
 import com.m1ca.browser.data.HistoryEntry
+import com.m1ca.browser.data.KnowledgeCard
+import com.m1ca.browser.data.KnowledgeStore
+import com.m1ca.browser.data.LiveFeedsEngine
 import com.m1ca.browser.data.TabSpace
+import com.m1ca.browser.data.VibeMode
+import com.m1ca.browser.data.WeatherSnapshot
 import com.m1ca.browser.privacy.AdBlockEngine
 import com.m1ca.browser.privacy.AntiFingerprint
 import com.m1ca.browser.privacy.CosmeticFilter
@@ -50,6 +62,12 @@ import com.m1ca.browser.privacy.WebViewHardener
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
+
+@Immutable
+data class ContextMenuTarget(
+    val url: String,
+    val isImage: Boolean
+)
 
 class BrowserTabItem(
     val webView: WebView,
@@ -86,24 +104,20 @@ class BrowserTabItem(
     }
 }
 
-/**
- * Central reactive controller powering m1ca:
- * - Multi-tab engine with Tab Spaces (Focus / Research / Ghost)
- * - Dedicated Split-View Dual Browser (2 live hardened WebViews at once)
- * - Live Element Zapper (tap any webpage banner/overlay to vaporize it)
- * - Live Page X-Ray Inspector & Rust-accelerated Page Summary / AI Agent
- */
 class M1caBrowserController(
     private val context: Context,
     val config: PrivacyConfig,
     val adBlockEngine: AdBlockEngine,
     val bookmarkStore: BookmarkStore,
     val downloadStore: DownloadStore,
+    val knowledgeStore: KnowledgeStore,
     private val onToast: (String) -> Unit,
-    private val onAntiScreenshotToggle: (Boolean) -> Unit
+    private val onAntiScreenshotToggle: (Boolean) -> Unit,
+    private val onFullscreenChanged: (Boolean) -> Unit,
+    private val onRequestFileChooser: (ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams?) -> Boolean
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val bgExecutor = Executors.newSingleThreadExecutor()
+    private val bgExecutor = Executors.newFixedThreadPool(2)
 
     val tabs = mutableStateListOf<BrowserTabItem>()
     var activeTabIndex by mutableIntStateOf(-1)
@@ -111,12 +125,32 @@ class M1caBrowserController(
     val activeTab: BrowserTabItem?
         get() = tabs.getOrNull(activeTabIndex)
 
-    // Dedicated secondary tab for unique Split-View Dual Browser
     var splitSecondaryTab by mutableStateOf<BrowserTabItem?>(null)
         private set
 
-    // Unique Live Element Zapper state
+    // Fullscreen HTML5 video state (YouTube, Vimeo, web players)
+    var fullscreenVideoView by mutableStateOf<View?>(null)
+        private set
+    private var fullscreenCustomCallback: WebChromeClient.CustomViewCallback? = null
+
+    // Daily-driver overlays & dialogs
+    var isSearchOverlayOpen by mutableStateOf(false)
+    var contextMenuTarget by mutableStateOf<ContextMenuTarget?>(null)
+    var pendingExternalUri by mutableStateOf<String?>(null)
+
+    // Unique modes
     var zapModeActive by mutableStateOf(false)
+        private set
+    var immersiveMode by mutableStateOf(config.immersiveMode)
+        private set
+    var vibeMode by mutableStateOf(config.vibeMode)
+        private set
+
+    // Live Home Feeds (Firefox-PC style Weather + AI News)
+    var weather by mutableStateOf(WeatherSnapshot(config.weatherCity, 29, "Partly Cloudy", 8, false))
+        private set
+    val aiNews = mutableStateListOf<AiNewsItem>()
+    var isFeedsLoading by mutableStateOf(false)
         private set
 
     // Reactive privacy metrics
@@ -133,6 +167,7 @@ class M1caBrowserController(
     val bookmarks = mutableStateListOf<Bookmark>()
     val ephemeralHistory = mutableStateListOf<HistoryEntry>()
     val downloads = mutableStateListOf<DownloadRecord>()
+    val knowledgeCards = mutableStateListOf<KnowledgeCard>()
 
     // Find-in-Page
     var isFindBarVisible by mutableStateOf(false)
@@ -140,10 +175,16 @@ class M1caBrowserController(
     var findActiveIndex by mutableIntStateOf(0)
     var findTotalMatches by mutableIntStateOf(0)
 
-    // Live extracted DOM snapshot (powers Reader Mode, Page Summary, Page X-Ray & AI Chat)
+    // Live extracted DOM snapshot & Summary (Anti-Clickbait + Rust)
     var activePageSnapshot by mutableStateOf<PageSnapshot?>(null)
         private set
     var activePageSummary by mutableStateOf<PageSummaryResult?>(null)
+        private set
+
+    // Local Podcast Read-Aloud TTS for Reader Mode
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    var isSpeakingReader by mutableStateOf(false)
         private set
 
     // AI Chat, Agent Tasks & Research
@@ -157,14 +198,83 @@ class M1caBrowserController(
     init {
         bookmarks.addAll(bookmarkStore.getAll())
         downloads.addAll(downloadStore.getAll())
+        knowledgeCards.addAll(knowledgeStore.getAll())
+        aiNews.addAll(LiveFeedsEngine.FALLBACK_AI_NEWS)
         chatMessages.add(
             AiChatMessage(
-                text = "Welcome to m1ca AI.\nAsk me to summarize the active page, run a live Page X-Ray, search Google privately, or launch an Agent workflow.",
+                text = "Welcome to m1ca AI.\nAsk me to check clickbait, summarize your active page, scan Page X-Ray, or search Google privately.",
                 isUser = false,
                 meta = "m1ca Rust AI"
             )
         )
         createTab(initialUrl = null, space = TabSpace.FOCUS, switchTo = true)
+        refreshHomeFeeds()
+    }
+
+    fun refreshHomeFeeds() {
+        if (isFeedsLoading) return
+        isFeedsLoading = true
+        val city = config.weatherCity
+        bgExecutor.execute {
+            val w = LiveFeedsEngine.fetchWeather(city)
+            val news = LiveFeedsEngine.fetchAiNews(8)
+            mainHandler.post {
+                weather = w
+                if (news.isNotEmpty()) {
+                    aiNews.clear()
+                    aiNews.addAll(news)
+                }
+                isFeedsLoading = false
+            }
+        }
+    }
+
+    fun setWeatherCity(city: String) {
+        config.weatherCity = city
+        bumpConfigRevision()
+        bgExecutor.execute {
+            val w = LiveFeedsEngine.fetchWeather(city)
+            mainHandler.post { weather = w }
+        }
+    }
+
+    fun applyVibeMode(mode: VibeMode) {
+        vibeMode = mode
+        config.vibeMode = mode
+        when (mode) {
+            VibeMode.NORMAL -> {
+                config.javaScriptEnabled = true
+                config.immersiveMode = false
+                config.autoWipeOnBackground = false
+                immersiveMode = false
+            }
+            VibeMode.STUDY -> {
+                config.bionicReadingEnabled = true
+                config.immersiveMode = false
+                immersiveMode = false
+            }
+            VibeMode.CINEMA -> {
+                config.adBlockEnabled = true
+                config.smartWebDarkMode = true
+                config.immersiveMode = true
+                immersiveMode = true
+            }
+            VibeMode.GHOST -> {
+                config.javaScriptEnabled = false
+                config.autoWipeOnBackground = true
+                config.antiScreenshot = true
+                config.adBlockEnabled = true
+                config.httpsOnly = true
+            }
+        }
+        applyPrivacySettings(reloadActive = activeTab?.isHome == false)
+        onToast("Vibe: ${mode.label} — ${mode.tagline}")
+    }
+
+    fun toggleImmersiveMode() {
+        immersiveMode = !immersiveMode
+        config.immersiveMode = immersiveMode
+        bumpConfigRevision()
     }
 
     private fun buildHardenedTab(space: TabSpace): BrowserTabItem {
@@ -174,9 +284,20 @@ class M1caBrowserController(
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
             setBackgroundColor(0xFF111214.toInt())
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            setOnLongClickListener {
+                val hit = hitTestResult
+                val extra = hit.extra
+                if (!extra.isNullOrBlank() && (extra.startsWith("http://", true) || extra.startsWith("https://", true))) {
+                    val isImg = hit.type == WebView.HitTestResult.IMAGE_TYPE ||
+                        hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+                    contextMenuTarget = ContextMenuTarget(url = extra, isImage = isImg)
+                    true
+                } else false
+            }
         }
         val tab = BrowserTabItem(webView = webView, space = space)
-        tab.shieldScriptHandler = WebViewHardener.applySettings(webView, config)
+        applyTabSettings(tab)
         webView.webViewClient = createWebViewClient(tab)
         webView.webChromeClient = createWebChromeClient(tab)
         webView.setDownloadListener { url, ua, disp, mime, len ->
@@ -185,15 +306,26 @@ class M1caBrowserController(
         return tab
     }
 
+    private fun applyTabSettings(tab: BrowserTabItem) {
+        tab.shieldScriptHandler = WebViewHardener.applySettings(tab.webView, config, tab.shieldScriptHandler)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            runCatching {
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(tab.webView.settings, config.smartWebDarkMode)
+            }
+        }
+        if (!tab.isHome && config.javaScriptEnabled) {
+            tab.webView.evaluateJavascript(
+                if (config.smartWebDarkMode) CosmeticFilter.SMART_DARK_ENABLE_JS else CosmeticFilter.SMART_DARK_DISABLE_JS,
+                null
+            )
+        }
+    }
+
     fun createTab(initialUrl: String? = null, space: TabSpace = TabSpace.FOCUS, switchTo: Boolean = true): BrowserTabItem {
         val tab = buildHardenedTab(space)
         tabs.add(tab)
-        if (switchTo || activeTabIndex == -1) {
-            activeTabIndex = tabs.lastIndex
-        }
-        if (!initialUrl.isNullOrBlank() && initialUrl != UrlResolver.HOME_URL) {
-            loadInputInTab(tab, initialUrl)
-        }
+        if (switchTo || activeTabIndex == -1) activeTabIndex = tabs.lastIndex
+        if (!initialUrl.isNullOrBlank() && initialUrl != UrlResolver.HOME_URL) loadInputInTab(tab, initialUrl)
         return tab
     }
 
@@ -221,6 +353,50 @@ class M1caBrowserController(
         onToast("Split panes swapped")
     }
 
+    fun exitFullscreenVideo() {
+        val cb = fullscreenCustomCallback
+        fullscreenCustomCallback = null
+        fullscreenVideoView = null
+        onFullscreenChanged(false)
+        runCatching { cb?.onCustomViewHidden() }
+    }
+
+    fun launchPendingExternalUri() {
+        val uriStr = pendingExternalUri ?: return
+        pendingExternalUri = null
+        runCatching {
+            val intent = if (uriStr.startsWith("intent://", true)) {
+                Intent.parseUri(uriStr, Intent.URI_INTENT_SCHEME)
+            } else {
+                Intent(Intent.ACTION_VIEW, Uri.parse(uriStr))
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }.onFailure {
+            onToast("No installed app can open this link")
+        }
+    }
+
+    fun shareCleanUrl(rawUrl: String, title: String = "m1ca") {
+        if (rawUrl.isBlank() || rawUrl.startsWith("m1ca://")) return
+        val clean = UrlSanitizer.sanitize(rawUrl).url
+        runCatching {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                putExtra(Intent.EXTRA_TEXT, clean)
+            }
+            val chooser = Intent.createChooser(send, "Share clean link").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+        }
+    }
+
+    fun downloadDirectUrl(url: String) {
+        handleDownload(url, AntiFingerprint.GENERIC_MOBILE_UA, null, null, 0L)
+    }
+
     fun toggleZapMode() {
         val tab = activeTab ?: return
         if (tab.isHome) {
@@ -228,9 +404,11 @@ class M1caBrowserController(
             return
         }
         zapModeActive = !zapModeActive
-        val js = if (zapModeActive) CosmeticFilter.ELEMENT_ZAPPER_ENABLE_JS else CosmeticFilter.ELEMENT_ZAPPER_DISABLE_JS
-        tab.webView.evaluateJavascript(js, null)
-        onToast(if (zapModeActive) "Element Zapper ON — tap any annoying banner to remove it" else "Element Zapper OFF")
+        tab.webView.evaluateJavascript(
+            if (zapModeActive) CosmeticFilter.ELEMENT_ZAPPER_ENABLE_JS else CosmeticFilter.ELEMENT_ZAPPER_DISABLE_JS,
+            null
+        )
+        onToast(if (zapModeActive) "Element Zapper ON — tap any banner to erase" else "Element Zapper OFF")
     }
 
     fun disableZapMode() {
@@ -268,17 +446,13 @@ class M1caBrowserController(
 
     fun loadInputInActiveTab(rawInput: String) {
         disableZapMode()
+        isSearchOverlayOpen = false
         val tab = activeTab ?: createTab(switchTo = true)
         loadInputInTab(tab, rawInput)
     }
 
     fun loadInputInTab(tab: BrowserTabItem, rawInput: String) {
-        val resolved = UrlResolver.resolveInput(
-            rawInput = rawInput,
-            searchEngine = config.searchEngine,
-            httpsOnly = config.httpsOnly,
-            allowedHttpHosts = config.sessionAllowedHttpHosts
-        )
+        val resolved = UrlResolver.resolveInput(rawInput, config.searchEngine, config.httpsOnly, config.sessionAllowedHttpHosts)
         if (resolved == UrlResolver.HOME_URL) {
             tab.isHome = true
             tab.url = UrlResolver.HOME_URL
@@ -287,14 +461,12 @@ class M1caBrowserController(
             tab.webView.loadUrl("about:blank")
             return
         }
-
         var targetUrl = resolved
         if (config.urlSanitizerEnabled) {
             val sanitized = UrlSanitizer.sanitize(targetUrl)
             targetUrl = sanitized.url
             if (sanitized.strippedCount > 0) sessionParamsStripped += sanitized.strippedCount
         }
-
         val trimmed = rawInput.trim()
         if (trimmed.startsWith("http://", true) && targetUrl.startsWith("https://", true)) {
             tab.pendingHttpFallbackUrl = trimmed
@@ -330,6 +502,19 @@ class M1caBrowserController(
         disableZapMode()
         val tab = activeTab ?: return
         if (!tab.isHome) tab.webView.reload()
+    }
+
+    fun toggleAllowCurrentSite() {
+        val host = activeTab?.currentHost ?: return
+        if (adBlockEngine.isSiteAllowed(host)) {
+            adBlockEngine.removeAllowedDomain(host)
+            onToast("Shield re-enabled for $host")
+        } else {
+            adBlockEngine.allowDomain(host)
+            onToast("Allowed $host in AdBlock")
+        }
+        bumpConfigRevision()
+        reloadActiveTab()
     }
 
     fun updateFindQuery(query: String) {
@@ -368,7 +553,7 @@ class M1caBrowserController(
         }
         if (bookmarkStore.isBookmarked(tab.url)) {
             bookmarkStore.remove(tab.url)
-            onToast("Removed from local bookmarks")
+            onToast("Removed from bookmarks")
         } else {
             bookmarkStore.add(tab.title, tab.url)
             onToast("Saved to local bookmarks")
@@ -384,7 +569,7 @@ class M1caBrowserController(
     fun clearAllBookmarks() {
         bookmarkStore.clearAll()
         reloadBookmarks()
-        onToast("All local bookmarks cleared")
+        onToast("Bookmarks cleared")
     }
 
     private fun reloadBookmarks() {
@@ -393,6 +578,71 @@ class M1caBrowserController(
     }
 
     fun isUrlBookmarked(url: String): Boolean = bookmarks.any { it.url == url }
+
+    fun clipActivePageToKnowledgeCard() {
+        refreshPageSnapshot { snap ->
+            if (snap.paragraphs.isEmpty()) {
+                onToast("Open an article first to clip a Knowledge Card")
+                return@refreshPageSnapshot
+            }
+            val sum = M1caAiEngine.summarizePage(snap)
+            val card = KnowledgeCard(
+                title = sum.title,
+                url = UrlSanitizer.sanitize(sum.url).url,
+                directAnswer = sum.analysis.directAnswer,
+                bullets = sum.keyPoints.take(3)
+            )
+            knowledgeStore.saveCard(card)
+            knowledgeCards.clear()
+            knowledgeCards.addAll(knowledgeStore.getAll())
+            onToast("Saved to Offline Knowledge Cards")
+        }
+    }
+
+    fun removeKnowledgeCard(id: String) {
+        knowledgeStore.remove(id)
+        knowledgeCards.clear()
+        knowledgeCards.addAll(knowledgeStore.getAll())
+    }
+
+    fun clearKnowledgeCards() {
+        knowledgeStore.clearAll()
+        knowledgeCards.clear()
+        onToast("Knowledge Cards cleared")
+    }
+
+    fun toggleReaderSpeech() {
+        if (isSpeakingReader) {
+            stopReaderSpeech()
+            return
+        }
+        val snap = activePageSnapshot
+        if (snap == null || snap.paragraphs.isEmpty()) {
+            onToast("No article text available to read aloud")
+            return
+        }
+        val textToRead = (snap.title + ". " + snap.paragraphs.joinToString(" ")).take(3800)
+        if (tts == null) {
+            tts = TextToSpeech(context.applicationContext) { status ->
+                ttsReady = status == TextToSpeech.SUCCESS
+                if (ttsReady) {
+                    tts?.language = Locale.getDefault()
+                    tts?.speak(textToRead, TextToSpeech.QUEUE_FLUSH, null, "m1ca_reader")
+                    mainHandler.post { isSpeakingReader = true }
+                } else {
+                    mainHandler.post { onToast("TTS engine unavailable on this device") }
+                }
+            }
+        } else if (ttsReady) {
+            tts?.speak(textToRead, TextToSpeech.QUEUE_FLUSH, null, "m1ca_reader")
+            isSpeakingReader = true
+        }
+    }
+
+    fun stopReaderSpeech() {
+        runCatching { tts?.stop() }
+        isSpeakingReader = false
+    }
 
     fun removeHistoryEntry(id: String) {
         ephemeralHistory.removeAll { it.id == id }
@@ -416,12 +666,8 @@ class M1caBrowserController(
     }
 
     fun applyPrivacySettings(reloadActive: Boolean = false) {
-        tabs.forEach { tab ->
-            tab.shieldScriptHandler = WebViewHardener.applySettings(tab.webView, config, tab.shieldScriptHandler)
-        }
-        splitSecondaryTab?.let { sec ->
-            sec.shieldScriptHandler = WebViewHardener.applySettings(sec.webView, config, sec.shieldScriptHandler)
-        }
+        tabs.forEach { applyTabSettings(it) }
+        splitSecondaryTab?.let { applyTabSettings(it) }
         onAntiScreenshotToggle(config.antiScreenshot)
         configRevision++
         if (reloadActive) reloadActiveTab()
@@ -452,7 +698,6 @@ class M1caBrowserController(
         if (clean.isEmpty()) return
         chatMessages.add(AiChatMessage(text = clean, isUser = true, meta = "You"))
         isAiThinking = true
-
         refreshPageSnapshot { snap ->
             bgExecutor.execute {
                 val byokReply = M1caAiEngine.callOptionalByokApi(clean, snap, config)
@@ -473,7 +718,7 @@ class M1caBrowserController(
         chatMessages.clear()
         chatMessages.add(
             AiChatMessage(
-                text = "Chat cleared. Ask anything about your active page or launch an Agent workflow.",
+                text = "Chat cleared. Ask anything about your active page, clickbait check, or run an Agent task.",
                 isUser = false,
                 meta = "m1ca Rust AI"
             )
@@ -496,85 +741,33 @@ class M1caBrowserController(
         when {
             lower.contains("split") -> {
                 ensureSplitSecondaryTab("https://www.google.com")
-                agentTasks.add(
-                    0,
-                    AgentTaskRecord(
-                        id = taskId,
-                        goal = clean,
-                        steps = listOf("Initialized dual isolated WebView panes", "Applied m1ca privacy shield to both panes"),
-                        summary = "Dual Split-View Browser ready.",
-                        status = AgentTaskStatus.COMPLETED
-                    )
-                )
+                agentTasks.add(0, AgentTaskRecord(taskId, clean, listOf("Initialized dual isolated WebViews", "Applied Rust Shield to both panes"), "Split-View ready.", AgentTaskStatus.COMPLETED))
                 onOpenSplit()
             }
             lower.contains("x-ray") || lower.contains("xray") || lower.contains("audit") -> {
                 refreshPageSnapshot { snap ->
-                    agentTasks.add(
-                        0,
-                        AgentTaskRecord(
-                            id = taskId,
-                            goal = clean,
-                            steps = listOf(
-                                "Scanned DOM scripts (${snap.scriptCount}) & iframes (${snap.iframeCount})",
-                                "Audited blocked trackers (${activeTab?.blockedCount ?: 0} on page)",
-                                "Generated Page X-Ray Privacy Report"
-                            ),
-                            summary = "X-Ray complete for ${snap.title}.",
-                            status = AgentTaskStatus.COMPLETED,
-                            targetUrl = snap.url
-                        )
-                    )
+                    agentTasks.add(0, AgentTaskRecord(taskId, clean, listOf("Scanned ${snap.scriptCount} scripts & ${snap.iframeCount} iframes", "Intercepted ${activeTab?.blockedCount ?: 0} trackers"), "X-Ray complete for ${snap.title}.", AgentTaskStatus.COMPLETED, snap.url))
                     onOpenXRay()
                 }
             }
+            lower.contains("clip") || lower.contains("knowledge") -> {
+                clipActivePageToKnowledgeCard()
+                agentTasks.add(0, AgentTaskRecord(taskId, clean, listOf("Extracted Rust direct answer", "Saved offline Knowledge Card"), "Clipped active article.", AgentTaskStatus.COMPLETED, activeTab?.url))
+            }
             lower.contains("shred") || lower.contains("burn") || lower.contains("hapus sesi") -> {
                 shredSession()
-                agentTasks.add(
-                    0,
-                    AgentTaskRecord(
-                        id = taskId,
-                        goal = clean,
-                        steps = listOf("Destroyed active tabs", "Shredded cookies, cache & storage", "Rotated anti-fingerprint seed"),
-                        summary = "Complete ephemeral privacy wipe executed.",
-                        status = AgentTaskStatus.COMPLETED
-                    )
-                )
+                agentTasks.add(0, AgentTaskRecord(taskId, clean, listOf("Destroyed active tabs", "Shredded cookies & caches", "Rotated anti-fingerprint seed"), "Complete ephemeral wipe done.", AgentTaskStatus.COMPLETED))
             }
-            lower.contains("ringkas") || lower.contains("summar") -> {
+            lower.contains("ringkas") || lower.contains("summar") || lower.contains("clickbait") -> {
                 refreshPageSnapshot { snap ->
                     val sum = M1caAiEngine.summarizePage(snap)
-                    agentTasks.add(
-                        0,
-                        AgentTaskRecord(
-                            id = taskId,
-                            goal = clean,
-                            steps = listOf(
-                                "Extracted DOM paragraphs from ${snap.title}",
-                                "Scored sentences with Rust native summarizer",
-                                "Built ${sum.keyPoints.size} key takeaways"
-                            ),
-                            summary = sum.tldr,
-                            status = AgentTaskStatus.COMPLETED,
-                            targetUrl = snap.url
-                        )
-                    )
+                    agentTasks.add(0, AgentTaskRecord(taskId, clean, listOf("Analyzed clickbait score (${sum.analysis.clickbaitScore}/100)", "Measured ${sum.analysis.signalPercent}% signal", "Extracted Rust takeaways"), sum.analysis.directAnswer, AgentTaskStatus.COMPLETED, snap.url))
                     onOpenSummary()
                 }
             }
             lower.contains("reader") || lower.contains("baca") -> {
                 refreshPageSnapshot { snap ->
-                    agentTasks.add(
-                        0,
-                        AgentTaskRecord(
-                            id = taskId,
-                            goal = clean,
-                            steps = listOf("Extracted clean article body", "Prepared distraction-free Reader Mode"),
-                            summary = "Opened ${snap.title} in Reader Mode.",
-                            status = AgentTaskStatus.COMPLETED,
-                            targetUrl = snap.url
-                        )
-                    )
+                    agentTasks.add(0, AgentTaskRecord(taskId, clean, listOf("Extracted clean article body", "Prepared Bionic + TTS Reader Mode"), "Opened ${snap.title} in Reader Mode.", AgentTaskStatus.COMPLETED, snap.url))
                     onOpenReader()
                 }
             }
@@ -582,21 +775,7 @@ class M1caBrowserController(
                 val query = clean.removePrefix("open ").removePrefix("buka ").removePrefix("search ").removePrefix("cari ").trim()
                 val targetUrl = UrlResolver.resolveInput(query, config.searchEngine, config.httpsOnly, config.sessionAllowedHttpHosts)
                 loadInputInActiveTab(targetUrl)
-                agentTasks.add(
-                    0,
-                    AgentTaskRecord(
-                        id = taskId,
-                        goal = clean,
-                        steps = listOf(
-                            "Resolved destination via ${config.searchEngine.displayName}",
-                            "Sanitized URL trackers & enforced HTTPS-Only",
-                            "Navigated active Explore tab"
-                        ),
-                        summary = "Loaded $targetUrl",
-                        status = AgentTaskStatus.COMPLETED,
-                        targetUrl = targetUrl
-                    )
-                )
+                agentTasks.add(0, AgentTaskRecord(taskId, clean, listOf("Resolved via ${config.searchEngine.displayName}", "Sanitized URL trackers & enforced HTTPS"), "Loaded $targetUrl", AgentTaskStatus.COMPLETED, targetUrl))
                 onOpenExplore()
             }
         }
@@ -607,23 +786,14 @@ class M1caBrowserController(
         if (clean.isEmpty()) return
         val brief = M1caAiEngine.buildResearchBrief(clean, config.searchEngine)
         currentResearchBrief = brief
-        agentTasks.add(
-            0,
-            AgentTaskRecord(
-                goal = "Research: $clean",
-                steps = listOf("Built ${brief.sources.size} search channels (incl. Google & Brave)", "Synthesized ${brief.angles.size} investigation angles"),
-                summary = brief.overview,
-                status = AgentTaskStatus.COMPLETED,
-                targetUrl = brief.sources.firstOrNull()?.url
-            )
-        )
+        agentTasks.add(0, AgentTaskRecord(goal = "Research: $clean", steps = listOf("Prepared ${brief.sources.size} engines (incl. Google & Brave)"), summary = brief.overview, status = AgentTaskStatus.COMPLETED, targetUrl = brief.sources.firstOrNull()?.url))
     }
 
-    fun clearAgentTasks() {
-        agentTasks.clear()
-    }
+    fun clearAgentTasks() = agentTasks.clear()
 
     fun shredSession() {
+        stopReaderSpeech()
+        exitFullscreenVideo()
         disableZapMode()
         closeFindInPage()
         val allViews = tabs.map { it.webView } + listOfNotNull(splitSecondaryTab?.webView)
@@ -646,6 +816,10 @@ class M1caBrowserController(
     }
 
     fun destroyAllOnExit() {
+        stopReaderSpeech()
+        runCatching { tts?.shutdown() }
+        tts = null
+        exitFullscreenVideo()
         val allViews = tabs.map { it.webView } + listOfNotNull(splitSecondaryTab?.webView)
         PrivacyCleaner.shredAll(context, allViews)
         config.clearSessionOverrides()
@@ -720,8 +894,12 @@ class M1caBrowserController(
                 return true
             }
 
+            // Smart External App Confirmation (instead of silent dead block!)
             if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
-                mainHandler.post { onToast("External app scheme blocked for privacy") }
+                if (lower.startsWith("javascript:") || lower.startsWith("file:") || lower.startsWith("content:")) {
+                    return true
+                }
+                mainHandler.post { pendingExternalUri = rawUrl }
                 return true
             }
 
@@ -790,8 +968,13 @@ class M1caBrowserController(
                 tab.canGoForward = view.canGoForward()
                 tab.pendingHttpFallbackUrl = null
 
-                if (config.adBlockEnabled && config.cosmeticFilterEnabled && config.javaScriptEnabled) {
-                    view.evaluateJavascript(CosmeticFilter.INJECTION_JS, null)
+                if (config.javaScriptEnabled) {
+                    if (config.adBlockEnabled && config.cosmeticFilterEnabled) {
+                        view.evaluateJavascript(CosmeticFilter.INJECTION_JS, null)
+                    }
+                    if (config.smartWebDarkMode) {
+                        view.evaluateJavascript(CosmeticFilter.SMART_DARK_ENABLE_JS, null)
+                    }
                 }
                 if (ephemeralHistory.firstOrNull()?.url != url) {
                     ephemeralHistory.add(0, HistoryEntry(title = tab.title, url = url))
@@ -818,13 +1001,7 @@ class M1caBrowserController(
             val fallback = tab.pendingHttpFallbackUrl
             if (config.httpsOnly && fallback != null) {
                 tab.pendingHttpFallbackUrl = null
-                view.loadDataWithBaseURL(
-                    UrlResolver.HOME_URL,
-                    buildHttpsWarningHtml(fallback, "Untrusted TLS certificate"),
-                    "text/html",
-                    "UTF-8",
-                    null
-                )
+                view.loadDataWithBaseURL(UrlResolver.HOME_URL, buildHttpsWarningHtml(fallback, "Untrusted TLS certificate"), "text/html", "UTF-8", null)
             } else {
                 mainHandler.post { onToast("Blocked invalid SSL certificate") }
             }
@@ -838,6 +1015,33 @@ class M1caBrowserController(
 
         override fun onReceivedTitle(view: WebView?, title: String?) {
             if (!tab.isHome && !title.isNullOrBlank()) tab.title = title
+        }
+
+        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+            if (view == null) {
+                callback?.onCustomViewHidden()
+                return
+            }
+            if (fullscreenVideoView != null) {
+                callback?.onCustomViewHidden()
+                return
+            }
+            fullscreenVideoView = view
+            fullscreenCustomCallback = callback
+            onFullscreenChanged(true)
+        }
+
+        override fun onHideCustomView() {
+            exitFullscreenVideo()
+        }
+
+        override fun onShowFileChooser(
+            webView: WebView?,
+            filePathCallback: ValueCallback<Array<Uri>>?,
+            fileChooserParams: FileChooserParams?
+        ): Boolean {
+            if (filePathCallback == null) return false
+            return onRequestFileChooser(filePathCallback, fileChooserParams)
         }
 
         override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback?) {
@@ -859,9 +1063,8 @@ class M1caBrowserController(
               body{background:#111214;color:#F5F6F8;font-family:-apple-system,Roboto,sans-serif;padding:28px 18px;}
               .card{max-width:420px;margin:24px auto;background:#1B1D21;border:1px solid rgba(255,255,255,0.16);border-radius:22px;padding:22px;}
               .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(248,113,113,0.16);color:#F87171;font-size:11px;font-weight:700;margin-bottom:12px;}
-              h2{font-size:18px;margin:0 0 10px;}
-              p{font-size:13px;color:#A0A5B0;line-height:1.55;}
-              .url{background:#0C0D0F;border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:10px;font-family:monospace;font-size:12px;color:#7CC2FF;word-break:break-all;margin:14px 0;}
+              h2{font-size:18px;margin:0 0 10px;} p{font-size:13px;color:#A0A5B0;line-height:1.55;}
+              .url{background:#0C0D0F;border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:10px;font-family:monospace;font-size:12px;color:#8CC5FF;word-break:break-all;margin:14px 0;}
               a.btn{display:block;text-align:center;text-decoration:none;padding:13px;border-radius:999px;font-weight:600;font-size:13px;margin-top:10px;background:#FFFFFF;color:#0D0E10;}
             </style></head><body>
               <div class="card">

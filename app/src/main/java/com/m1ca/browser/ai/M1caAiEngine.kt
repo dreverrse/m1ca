@@ -1,6 +1,7 @@
 package com.m1ca.browser.ai
 
 import android.webkit.WebView
+import androidx.compose.runtime.Immutable
 import com.m1ca.browser.nativecore.M1caRustCore
 import com.m1ca.browser.privacy.PrivacyConfig
 import com.m1ca.browser.privacy.SearchEngine
@@ -16,6 +17,7 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.math.max
 
+@Immutable
 data class PageSnapshot(
     val title: String,
     val url: String,
@@ -30,6 +32,16 @@ data class PageSnapshot(
     val readTimeMinutes: Int
 )
 
+@Immutable
+data class ArticleAnalysis(
+    val clickbaitScore: Int,
+    val verdict: String,
+    val signalPercent: Int,
+    val directAnswer: String,
+    val poweredByRust: Boolean
+)
+
+@Immutable
 data class PageSummaryResult(
     val title: String,
     val url: String,
@@ -39,9 +51,11 @@ data class PageSummaryResult(
     val wordCount: Int,
     val readTimeMinutes: Int,
     val linkCount: Int,
+    val analysis: ArticleAnalysis,
     val poweredByRust: Boolean
 )
 
+@Immutable
 data class AiChatMessage(
     val id: String = UUID.randomUUID().toString(),
     val text: String,
@@ -53,6 +67,7 @@ data class AiChatMessage(
 
 enum class AgentTaskStatus { RUNNING, COMPLETED, FAILED }
 
+@Immutable
 data class AgentTaskRecord(
     val id: String = UUID.randomUUID().toString(),
     val goal: String,
@@ -63,6 +78,7 @@ data class AgentTaskRecord(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+@Immutable
 data class ResearchSource(
     val title: String,
     val provider: String,
@@ -70,6 +86,7 @@ data class ResearchSource(
     val note: String
 )
 
+@Immutable
 data class ResearchBrief(
     val topic: String,
     val overview: String,
@@ -78,9 +95,6 @@ data class ResearchBrief(
     val createdAt: Long = System.currentTimeMillis()
 )
 
-/**
- * m1ca Rust-accelerated On-Device AI & Live DOM X-Ray Engine (plus optional BYOK LLM API).
- */
 object M1caAiEngine {
 
     private val PAGE_XRAY_EXTRACT_JS = """
@@ -108,10 +122,7 @@ object M1caAiEngine {
             var storageKeys = 0;
             try { storageKeys = (window.localStorage ? window.localStorage.length : 0); } catch(e){}
             return JSON.stringify({
-              title: title,
-              url: url,
-              headings: headings,
-              paragraphs: paragraphs,
+              title: title, url: url, headings: headings, paragraphs: paragraphs,
               links: document.querySelectorAll('a[href]').length,
               scripts: document.querySelectorAll('script').length,
               images: document.querySelectorAll('img').length,
@@ -155,46 +166,61 @@ object M1caAiEngine {
             }
             val words = paragraphs.sumOf { it.split(Regex("\\s+")).count { w -> w.isNotBlank() } }
             PageSnapshot(
-                title = title,
-                url = url,
-                paragraphs = paragraphs,
-                headings = headings,
-                linkCount = obj.optInt("links", 0),
-                scriptCount = obj.optInt("scripts", 0),
-                imageCount = obj.optInt("images", 0),
-                iframeCount = obj.optInt("iframes", 0),
-                storageKeyCount = obj.optInt("storageKeys", 0),
-                wordCount = words,
+                title = title, url = url, paragraphs = paragraphs, headings = headings,
+                linkCount = obj.optInt("links", 0), scriptCount = obj.optInt("scripts", 0),
+                imageCount = obj.optInt("images", 0), iframeCount = obj.optInt("iframes", 0),
+                storageKeyCount = obj.optInt("storageKeys", 0), wordCount = words,
                 readTimeMinutes = max(1, (words + 199) / 200)
             )
         }.getOrNull()
 
         return parsed ?: PageSnapshot(
-            title = fallbackTitle.ifBlank { "No active webpage" },
-            url = fallbackUrl,
-            paragraphs = emptyList(),
-            headings = emptyList(),
-            linkCount = 0,
-            scriptCount = 0,
-            imageCount = 0,
-            iframeCount = 0,
-            storageKeyCount = 0,
-            wordCount = 0,
-            readTimeMinutes = 1
+            fallbackTitle.ifBlank { "No active webpage" }, fallbackUrl,
+            emptyList(), emptyList(), 0, 0, 0, 0, 0, 0, 1
         )
     }
 
+    fun analyzeArticle(title: String, paragraphs: List<String>): ArticleAnalysis {
+        val body = paragraphs.joinToString("\n")
+        val rustRes = M1caRustCore.analyzeArticle(title, body)
+        if (rustRes != null) {
+            val (cb, sig, ans) = rustRes
+            return ArticleAnalysis(cb, clickbaitVerdict(cb), sig, ans, poweredByRust = true)
+        }
+
+        val lower = title.lowercase(Locale.ROOT)
+        var cb = 8
+        listOf("shocking", "you won't believe", "viral", "heboh", "bikin kaget", "tak disangka", "ternyata ini", "secret").forEach {
+            if (lower.contains(it)) cb += 24
+        }
+        cb += (title.count { it == '!' || it == '?' } * 12).coerceAtMost(24)
+        cb = cb.coerceIn(5, 95)
+
+        val direct = paragraphs.firstOrNull { it.length in 60..220 }?.take(210)
+            ?: "Open any article in Explore to analyze signal-to-noise ratio on-device."
+        val sig = if (paragraphs.isEmpty()) 50 else 78
+        return ArticleAnalysis(cb, clickbaitVerdict(cb), sig, direct, poweredByRust = false)
+    }
+
+    private fun clickbaitVerdict(score: Int): String = when {
+        score >= 60 -> "High Clickbait"
+        score >= 35 -> "Mild Sensationalism"
+        else -> "Clean Signal"
+    }
+
     fun summarizePage(snapshot: PageSnapshot): PageSummaryResult {
+        val analysis = analyzeArticle(snapshot.title, snapshot.paragraphs)
         if (snapshot.paragraphs.isEmpty()) {
             return PageSummaryResult(
                 title = snapshot.title,
                 url = snapshot.url,
-                tldr = "Open any webpage in Explore, then tap Refresh to generate an instant Rust-powered on-device summary with zero cloud upload.",
+                tldr = "Open any webpage in Explore, then tap Refresh for instant Rust on-device summarization & Anti-Clickbait analysis.",
                 keyPoints = emptyList(),
                 headings = snapshot.headings,
                 wordCount = 0,
                 readTimeMinutes = 1,
                 linkCount = snapshot.linkCount,
+                analysis = analysis,
                 poweredByRust = M1caRustCore.isRustLoaded
             )
         }
@@ -202,24 +228,14 @@ object M1caAiEngine {
         val tldr = snapshot.paragraphs.first().take(280).let {
             if (snapshot.paragraphs.first().length > 280) "$it…" else it
         }
-
-        // Try native Rust summarizer first for zero-GC speed
         val joined = snapshot.paragraphs.joinToString("\n")
         val rustBullets = M1caRustCore.summarizeText(joined, 5)
-        val keyPoints = if (!rustBullets.isNullOrEmpty()) {
-            rustBullets
-        } else {
+        val keyPoints = if (!rustBullets.isNullOrEmpty()) rustBullets else {
             snapshot.paragraphs
                 .flatMap { it.split(Regex("(?<=[.!?])\\s+")) }
                 .map { it.trim() }
                 .filter { it.length in 50..240 }
                 .distinct()
-                .sortedByDescending { s ->
-                    var score = if (s.length in 75..175) 4 else 1
-                    if (s.any { it.isDigit() }) score += 2
-                    if (snapshot.headings.any { h -> h.split(" ").any { w -> w.length > 4 && s.contains(w, true) } }) score += 3
-                    score
-                }
                 .take(5)
                 .ifEmpty { snapshot.paragraphs.take(3).map { it.take(180) } }
         }
@@ -233,6 +249,7 @@ object M1caAiEngine {
             wordCount = snapshot.wordCount,
             readTimeMinutes = snapshot.readTimeMinutes,
             linkCount = snapshot.linkCount,
+            analysis = analysis,
             poweredByRust = !rustBullets.isNullOrEmpty()
         )
     }
@@ -245,31 +262,24 @@ object M1caAiEngine {
         searchEngine: SearchEngine
     ): AiChatMessage {
         val lower = prompt.lowercase(Locale.ROOT)
-
-        if (lower.contains("ringkas") || lower.contains("summar") || lower.contains("tldr")) {
+        if (lower.contains("ringkas") || lower.contains("summar") || lower.contains("clickbait") || lower.contains("tldr")) {
             return if (snapshot != null && snapshot.paragraphs.isNotEmpty()) {
                 val sum = summarizePage(snapshot)
                 AiChatMessage(
-                    text = "${sum.title} (${sum.readTimeMinutes} min read • ${sum.wordCount} words)\n\n${sum.tldr}\n\n" +
+                    text = "${sum.title}\nSignal: ${sum.analysis.signalPercent}% • ${sum.analysis.verdict} (${sum.analysis.clickbaitScore}/100)\n\nDirect Answer:\n${sum.analysis.directAnswer}\n\n" +
                         sum.keyPoints.joinToString("\n") { "• $it" },
                     isUser = false,
-                    meta = if (sum.poweredByRust) "m1ca Rust AI • Summary" else "m1ca On-Device AI • Summary"
+                    meta = if (sum.poweredByRust) "m1ca Rust AI" else "m1ca On-Device AI"
                 )
             } else {
-                AiChatMessage(
-                    text = "Belum ada halaman aktif di Explore. Buka situs dulu (misalnya via Google atau Wikipedia), lalu minta saya meringkasnya.",
-                    isUser = false,
-                    meta = "m1ca AI"
-                )
+                AiChatMessage(text = "Buka halaman web di Explore terlebih dulu, lalu minta saya meringkas atau cek clickbait-nya.", isUser = false, meta = "m1ca AI")
             }
         }
 
-        if (lower.contains("x-ray") || lower.contains("xray") || lower.contains("priva") || lower.contains("iklan") || lower.contains("audit")) {
-            val domInfo = if (snapshot != null && snapshot.url.startsWith("http")) {
-                "\n• Halaman aktif: ${snapshot.scriptCount} scripts, ${snapshot.iframeCount} iframes, ${snapshot.linkCount} links, ${snapshot.storageKeyCount} localStorage keys"
-            } else ""
+        if (lower.contains("x-ray") || lower.contains("xray") || lower.contains("priva") || lower.contains("iklan")) {
+            val mbSaved = String.format(Locale.ROOT, "%.1f MB", sessionBlocked * 0.085)
             return AiChatMessage(
-                text = "m1ca Privacy & X-Ray Report (${M1caRustCore.engineLabel}):\n• $sessionBlocked iklan & pelacak diblokir sesi ini\n• $sessionStripped parameter tracking URL dibersihkan\n• HTTPS-Only, Anti-Fingerprinting, Anti-WebRTC & 3P Cookie block aktif$domInfo",
+                text = "m1ca Shield (${M1caRustCore.engineLabel}):\n• $sessionBlocked iklan/pelacak diblokir (~$mbSaved kuota dihemat)\n• $sessionStripped parameter URL dibersihkan\n• HTTPS-Only, Anti-FP, Anti-WebRTC & 3P Cookies block aktif.",
                 isUser = false,
                 meta = "m1ca Privacy X-Ray"
             )
@@ -280,13 +290,12 @@ object M1caAiEngine {
             val url = if (query.contains(".") && !query.contains(" ")) {
                 if (query.startsWith("http")) query else "https://$query"
             } else {
-                val eng = if (lower.startsWith("google ")) SearchEngine.GOOGLE else searchEngine
-                eng.buildSearchUrl(query)
+                (if (lower.startsWith("google ")) SearchEngine.GOOGLE else searchEngine).buildSearchUrl(query)
             }
             return AiChatMessage(
-                text = "Siap membuka \"$query\" secara bersih dengan perisai m1ca.",
+                text = "Siap membuka \"$query\" dengan perisai m1ca.",
                 isUser = false,
-                meta = "m1ca Agent Action",
+                meta = "m1ca Agent",
                 actionLabel = "Open in Explore",
                 actionUrl = url
             )
@@ -302,7 +311,7 @@ object M1caAiEngine {
                 .map { it.first }
             if (matched.isNotEmpty()) {
                 return AiChatMessage(
-                    text = "Dari halaman aktif (${snapshot.title}):\n\n" + matched.joinToString("\n\n") { it.take(260) },
+                    text = "Berdasarkan ${snapshot.title}:\n\n" + matched.joinToString("\n\n") { it.take(260) },
                     isUser = false,
                     meta = "m1ca Context AI"
                 )
@@ -311,10 +320,10 @@ object M1caAiEngine {
 
         val searchUrl = searchEngine.buildSearchUrl(prompt)
         return AiChatMessage(
-            text = "m1ca AI berjalan 100% privat di perangkat (tanpa telemetri). Saya bisa meringkas halaman, menjalankan Page X-Ray, mengaktifkan Element Zapper, atau mencari \"$prompt\" di ${searchEngine.displayName}.",
+            text = "m1ca AI berjalan 100% privat di perangkat (Rust engine). Saya bisa cek clickbait, meringkas artikel, scan Page X-Ray, atau cari \"$prompt\" di ${searchEngine.displayName}.",
             isUser = false,
-            meta = "m1ca On-Device AI",
-            actionLabel = "Search on ${searchEngine.displayName}",
+            meta = "m1ca AI",
+            actionLabel = "Search ${searchEngine.displayName}",
             actionUrl = searchUrl
         )
     }
@@ -323,7 +332,6 @@ object M1caAiEngine {
         val endpoint = config.aiEndpointUrl.trim()
         val apiKey = config.aiApiKey.trim()
         if (endpoint.isEmpty() || apiKey.isEmpty() || !endpoint.startsWith("https://")) return null
-
         return runCatching {
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -335,10 +343,7 @@ object M1caAiEngine {
             }
             val ctx = snapshot?.paragraphs?.take(4)?.joinToString("\n")?.take(1500).orEmpty()
             val messages = JSONArray().apply {
-                put(JSONObject().put("role", "system").put(
-                    "content",
-                    "You are m1ca AI, an ultra-fast privacy browser assistant. Active page: ${snapshot?.title ?: "None"}. Context:\n$ctx"
-                ))
+                put(JSONObject().put("role", "system").put("content", "You are m1ca AI, a fast privacy browser assistant. Active page: ${snapshot?.title ?: "None"}.\n$ctx"))
                 put(JSONObject().put("role", "user").put("content", prompt))
             }
             val payload = JSONObject().put("model", config.aiModelName).put("messages", messages).put("max_tokens", 450).toString()
@@ -354,20 +359,20 @@ object M1caAiEngine {
         val clean = topic.trim()
         val encoded = URLEncoder.encode(clean, "UTF-8")
         val sources = listOf(
-            ResearchSource("$clean — Google Index", "Google", SearchEngine.GOOGLE.buildSearchUrl(clean), "Broadest real-time web results"),
-            ResearchSource("$clean — Private Search", primaryEngine.displayName, primaryEngine.buildSearchUrl(clean), "Zero-profiling search overview"),
+            ResearchSource("$clean — Google Index", "Google", SearchEngine.GOOGLE.buildSearchUrl(clean), "Fastest real-time web results"),
+            ResearchSource("$clean — Private Search", primaryEngine.displayName, primaryEngine.buildSearchUrl(clean), "Zero-profiling overview"),
             ResearchSource("$clean — Encyclopedia", "Wikipedia", "https://en.wikipedia.org/w/index.php?search=$encoded", "Core concepts & references"),
             ResearchSource("$clean — Independent Index", "Brave Search", "https://search.brave.com/search?q=$encoded", "Independent web ranking"),
-            ResearchSource("$clean — Papers & PDFs", "Research PDFs", "https://www.google.com/search?q=$encoded+filetype%3Apdf", "Whitepapers & technical docs")
+            ResearchSource("$clean — Papers & PDFs", "PDF Search", "https://www.google.com/search?q=$encoded+filetype%3Apdf", "Whitepapers & docs")
         )
         return ResearchBrief(
             topic = clean,
-            overview = "Multi-engine research workspace for \"$clean\". Tap any source to inspect it in Explore or open two sources side-by-side in Split View.",
+            overview = "Multi-engine research workspace for \"$clean\". Open any source in Explore or compare two sources side-by-side in Split View.",
             angles = listOf(
-                "Core architecture & definitions of $clean",
-                "Privacy, performance & security benchmarks",
-                "Real-world implementations & comparisons",
-                "Primary documentation & verified sources"
+                "Core concepts & architecture behind $clean",
+                "Real-world benchmarks & trade-offs",
+                "Privacy, security & open-source ecosystem",
+                "Primary papers & official documentation"
             ),
             sources = sources
         )

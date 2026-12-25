@@ -24,8 +24,25 @@ object CosmeticFilter {
     """.trimIndent()
 
     /**
-     * Unique m1ca Live Element Zapper: tap any annoying banner, overlay, or modal on a live webpage to vaporize it.
+     * Smart Web Dark Mode: gently darkens bright white webpages while preserving photos & videos.
      */
+    val SMART_DARK_ENABLE_JS: String = """
+        (function(){
+          if(document.getElementById('__m1ca_dark')) return;
+          var s = document.createElement('style');
+          s.id = '__m1ca_dark';
+          s.textContent = 'html{filter:invert(0.92) hue-rotate(180deg)!important;background:#111214!important;}img,video,picture,canvas,svg,iframe{filter:invert(1) hue-rotate(180deg)!important;}';
+          (document.head || document.documentElement).appendChild(s);
+        })();
+    """.trimIndent()
+
+    val SMART_DARK_DISABLE_JS: String = """
+        (function(){
+          var s = document.getElementById('__m1ca_dark');
+          if(s) s.remove();
+        })();
+    """.trimIndent()
+
     val ELEMENT_ZAPPER_ENABLE_JS: String = """
         (function(){
           if(window.__m1caZapHandler) return;
@@ -34,11 +51,11 @@ object CosmeticFilter {
             e.preventDefault();
             e.stopPropagation();
             var el = e.target;
-            el.style.outline = '2px solid #4FA8FF';
-            el.style.transition = 'opacity 180ms ease, transform 180ms ease';
+            el.style.outline = '2px solid #60A5FA';
+            el.style.transition = 'opacity 160ms ease, transform 160ms ease';
             el.style.opacity = '0';
             el.style.transform = 'scale(0.96)';
-            setTimeout(function(){ try{ el.remove(); }catch(err){} }, 180);
+            setTimeout(function(){ try{ el.remove(); }catch(err){} }, 160);
           };
           document.addEventListener('click', window.__m1caZapHandler, true);
         })();

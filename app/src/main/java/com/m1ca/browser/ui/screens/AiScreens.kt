@@ -42,6 +42,7 @@ import com.m1ca.browser.ai.AgentTaskStatus
 import com.m1ca.browser.browser.M1caBrowserController
 import com.m1ca.browser.design.IconsaxGlyph
 import com.m1ca.browser.design.IconsaxIcon
+import com.m1ca.browser.design.JetBrainsMonoFamily
 import com.m1ca.browser.design.M1caColors
 import com.m1ca.browser.design.M1caSpacing
 import com.m1ca.browser.nativecore.M1caRustCore
@@ -52,6 +53,7 @@ import com.m1ca.browser.ui.components.GlassCapsule
 import com.m1ca.browser.ui.components.GlassCard
 import com.m1ca.browser.ui.components.M1caFloatingComposer
 import com.m1ca.browser.ui.navigation.M1caScreen
+import java.util.Locale
 
 @Composable
 fun AiWorkspaceSegmentBar(active: M1caScreen, onSelect: (M1caScreen) -> Unit) {
@@ -63,9 +65,7 @@ fun AiWorkspaceSegmentBar(active: M1caScreen, onSelect: (M1caScreen) -> Unit) {
         M1caScreen.AGENT_TASKS to "Tasks"
     )
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items.forEach { (screen, label) ->
@@ -75,12 +75,7 @@ fun AiWorkspaceSegmentBar(active: M1caScreen, onSelect: (M1caScreen) -> Unit) {
                 onClick = { onSelect(screen) },
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
             ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        color = if (selected) M1caColors.OnWhite else M1caColors.TextSecondary
-                    )
-                )
+                Text(label, style = MaterialTheme.typography.labelMedium.copy(color = if (selected) M1caColors.OnWhite else M1caColors.TextSecondary))
             }
         }
     }
@@ -115,7 +110,7 @@ fun AiChatScreen(
                 Text("m1ca AI Chat", style = MaterialTheme.typography.headlineMedium)
                 Text(
                     text = if (activeTab != null && !activeTab.isHome) "Context: ${activeTab.title}" else M1caRustCore.engineLabel,
-                    style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlueSoft),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.SkyBlueSoft),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -127,12 +122,10 @@ fun AiChatScreen(
 
         Spacer(Modifier.height(10.dp))
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            listOf("Summarize active page", "Page X-Ray audit", "Google latest Rust news").forEach { chip ->
+            listOf("Check clickbait & summarize", "Page X-Ray audit", "Google latest AI models").forEach { chip ->
                 GlassCapsule(selected = false, onClick = { controller.sendAiChat(chip) }, contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp)) {
                     Text(chip, style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary))
                 }
@@ -140,10 +133,7 @@ fun AiChatScreen(
         }
 
         Spacer(Modifier.height(10.dp))
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(controller.chatMessages, key = { it.id }) { msg ->
                 AIMessageBubble(
                     text = msg.text,
@@ -154,7 +144,7 @@ fun AiChatScreen(
                 )
             }
             if (controller.isAiThinking) {
-                item { AIMessageBubble("Thinking on-device…", false, metaLabel = "m1ca AI") }
+                item { AIMessageBubble("Analyzing on-device…", false, metaLabel = "m1ca Rust AI") }
             }
         }
 
@@ -162,14 +152,10 @@ fun AiChatScreen(
         M1caFloatingComposer(
             value = input,
             onValueChange = { input = it },
-            onSubmit = {
-                val p = input
-                input = ""
-                controller.sendAiChat(p)
-            },
+            onSubmit = { val p = input; input = ""; controller.sendAiChat(p) },
             modeLabel = if (controller.config.aiApiKey.isNotBlank()) "BYOK" else "Auto",
             onModeClick = { onNavigate(M1caScreen.AGENT_MODE) },
-            placeholder = "Ask m1ca AI about this page or Google…",
+            placeholder = "Ask m1ca AI, check clickbait, or search Google…",
             isBusy = controller.isAiThinking
         )
     }
@@ -205,33 +191,30 @@ fun AgentModeScreen(
         Spacer(Modifier.height(12.dp))
 
         Text("Autonomous Agent", style = MaterialTheme.typography.headlineMedium)
-        Text("Chain live browser actions, Split-View, Page X-Ray & Rust summarization.", style = MaterialTheme.typography.bodyMedium)
+        Text("Run Rust Anti-Clickbait, Split-View, Page X-Ray & Knowledge Clips in one tap.", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(14.dp))
 
         M1caFloatingComposer(
             value = goal,
             onValueChange = { goal = it },
-            onSubmit = {
-                val g = goal
-                goal = ""
-                runGoal(g)
-            },
+            onSubmit = { val g = goal; goal = ""; runGoal(g) },
             modeLabel = "Agent",
             onModeClick = { onNavigate(M1caScreen.AGENT_TASKS) },
-            placeholder = "e.g. Run Page X-Ray, Launch Split View, or Open google.com…"
+            placeholder = "e.g. Check clickbait, Clip knowledge card, Launch split view…"
         )
 
         Spacer(Modifier.height(16.dp))
-        Text("UNIQUE AGENT PLAYBOOKS", style = MaterialTheme.typography.labelSmall)
+        Text("AGENT PLAYBOOKS", style = MaterialTheme.typography.labelSmall)
         Spacer(Modifier.height(10.dp))
 
         LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val playbooks = listOf(
+                Triple("Anti-Clickbait & Rust Summary", "Detect sensational titles, signal ratio & extract direct answer", "Check clickbait and summarize"),
+                Triple("Clip Page to Knowledge Card", "Save clean direct answer + 3 key points offline in Library", "Clip knowledge card"),
                 Triple("Launch Split-View Dual Browser", "Browse two live sites simultaneously with independent shields", "Launch split view"),
-                Triple("Run Live Page X-Ray Inspector", "Audit scripts, iframes, localStorage & blocked tracker hosts", "Run page x-ray audit"),
-                Triple("Rust On-Device Page Summary", "Extract key takeaways locally with zero cloud upload", "Summarize active page"),
-                Triple("Distraction-Free Reader Mode", "Strip visual clutter from current article into clean typography", "Open reader mode"),
-                Triple("Shred Session & Rotate Fingerprint", "Wipe all traces, cookies, caches & canvas noise seed", "Shred session now")
+                Triple("Live Page X-Ray Inspector", "Audit scripts, iframes, localStorage & intercepted tracker hosts", "Run page x-ray audit"),
+                Triple("Bionic + Podcast Reader Mode", "Strip clutter, enable Bionic reading & local TTS narration", "Open reader mode"),
+                Triple("Shred Session & Rotate Seed", "Wipe all traces, cookies, caches & canvas noise seed", "Shred session now")
             )
             items(playbooks) { (title, desc, cmd) ->
                 GlassCard(contentPadding = PaddingValues(14.dp), onClick = { runGoal(cmd) }) {
@@ -278,11 +261,7 @@ fun ResearchModeScreen(
         M1caFloatingComposer(
             value = topic,
             onValueChange = { topic = it },
-            onSubmit = {
-                val t = topic
-                topic = ""
-                controller.runResearch(t)
-            },
+            onSubmit = { val t = topic; topic = ""; controller.runResearch(t) },
             modeLabel = "Multi-Engine",
             onModeClick = {},
             placeholder = "Enter a topic to research across engines…"
@@ -290,19 +269,12 @@ fun ResearchModeScreen(
 
         Spacer(Modifier.height(12.dp))
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            listOf("Rust Mobile Engine", "Anti-Fingerprinting", "AI Agents", "Android WebView").forEach { preset ->
+            listOf("On-Device AI", "Rust Android JNI", "Browser Privacy", "Quantum ML").forEach { preset ->
                 GlassCapsule(selected = brief?.topic == preset, onClick = { controller.runResearch(preset) }) {
-                    Text(
-                        preset,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = if (brief?.topic == preset) M1caColors.OnWhite else M1caColors.TextPrimary
-                        )
-                    )
+                    Text(preset, style = MaterialTheme.typography.labelSmall.copy(color = if (brief?.topic == preset) M1caColors.OnWhite else M1caColors.TextPrimary))
                 }
             }
         }
@@ -314,7 +286,7 @@ fun ResearchModeScreen(
                 Spacer(Modifier.height(8.dp))
                 Text("Start a Multi-Source Brief", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
-                Text("Type any topic above or pick a starter pill. Open sources directly in Explore or Split View.", style = MaterialTheme.typography.bodyMedium)
+                Text("Type any topic above or pick a starter pill to launch curated channels.", style = MaterialTheme.typography.bodyMedium)
             }
         } else {
             LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -324,8 +296,8 @@ fun ResearchModeScreen(
                         Spacer(Modifier.height(6.dp))
                         Text(brief.overview, style = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.height(8.dp))
-                        brief.angles.forEach { angle ->
-                            Text("• $angle", style = MaterialTheme.typography.bodyMedium.copy(color = M1caColors.TextPrimary))
+                        brief.angles.forEach { a ->
+                            Text("• $a", style = MaterialTheme.typography.bodyMedium.copy(color = M1caColors.TextPrimary))
                             Spacer(Modifier.height(3.dp))
                         }
                     }
@@ -346,6 +318,9 @@ fun ResearchModeScreen(
     }
 }
 
+/**
+ * Page Summary + Breakthrough Rust Anti-Clickbait & Signal-to-Noise Analyzer + Clip to Knowledge Card!
+ */
 @Composable
 fun PageSummaryScreen(
     controller: M1caBrowserController,
@@ -375,8 +350,8 @@ fun PageSummaryScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text("Page Summary", style = MaterialTheme.typography.headlineMedium)
                 Text(
-                    if (summary?.poweredByRust == true) "Accelerated by Rust Native Core" else "100% On-Device Extraction",
-                    style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Emerald)
+                    if (summary?.poweredByRust == true) "Rust Native Anti-Clickbait + Summary" else "On-Device Extraction",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.Emerald)
                 )
             }
             GlassCapsule(selected = false, onClick = { controller.refreshPageSnapshot() }) {
@@ -390,26 +365,37 @@ fun PageSummaryScreen(
 
         Spacer(Modifier.height(14.dp))
         if (summary != null) {
+            // Breakthrough Anti-Clickbait & Signal Card
+            val analysis = summary.analysis
+            val scoreColor = when {
+                analysis.clickbaitScore >= 60 -> M1caColors.Danger
+                analysis.clickbaitScore >= 35 -> M1caColors.Amber
+                else -> M1caColors.Emerald
+            }
+
             GlassCard(highlighted = true) {
-                Text(summary.title, style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(4.dp))
-                Text(summary.url, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("ANTI-CLICKBAIT SIGNAL", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlueSoft))
+                    Text(
+                        "${analysis.verdict} (${analysis.clickbaitScore}/100)",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = scoreColor)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(analysis.directAnswer, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlassCapsule(selected = true, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                        Text("${summary.readTimeMinutes} min read", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.OnWhite))
+                        Text("${analysis.signalPercent}% signal", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.OnWhite))
                     }
                     GlassCapsule(selected = false, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                        Text("${summary.wordCount} words", style = MaterialTheme.typography.labelSmall)
-                    }
-                    GlassCapsule(selected = false, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                        Text("${summary.linkCount} links", style = MaterialTheme.typography.labelSmall)
+                        Text("${summary.readTimeMinutes}m • ${summary.wordCount}w", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily))
                     }
                 }
-                Spacer(Modifier.height(14.dp))
-                Text("TL;DR", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlueSoft))
-                Spacer(Modifier.height(4.dp))
-                Text(summary.tldr, style = MaterialTheme.typography.bodyLarge)
             }
 
             if (summary.keyPoints.isNotEmpty()) {
@@ -427,23 +413,32 @@ fun PageSummaryScreen(
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 GlassButton(
-                    text = "Copy",
-                    onClick = {
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("Summary", "${summary.title}\n\n${summary.tldr}"))
-                    },
-                    glyph = IconsaxGlyph.COPY,
+                    text = "Clip Card",
+                    onClick = { controller.clipActivePageToKnowledgeCard() },
+                    glyph = IconsaxGlyph.NOTE_FAVORITE,
                     variant = GlassButtonVariant.SecondaryGlass,
                     modifier = Modifier.weight(1f)
                 )
                 GlassButton(
-                    text = "Reader Mode",
+                    text = "Reader",
                     onClick = { onNavigate(M1caScreen.READER_MODE) },
                     glyph = IconsaxGlyph.DOCUMENT_TEXT,
                     variant = GlassButtonVariant.PrimaryWhite,
                     modifier = Modifier.weight(1f)
                 )
             }
+            Spacer(Modifier.height(8.dp))
+            GlassButton(
+                text = "Copy Direct Answer & Bullets",
+                onClick = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    val clip = "${summary.title}\n\n${analysis.directAnswer}\n\n" + summary.keyPoints.joinToString("\n") { "• $it" }
+                    cm.setPrimaryClip(ClipData.newPlainText("m1ca summary", clip))
+                },
+                glyph = IconsaxGlyph.COPY,
+                variant = GlassButtonVariant.SecondaryGlass,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
@@ -471,7 +466,7 @@ fun AgentTasksScreen(
         ) {
             Column {
                 Text("Agent Tasks", style = MaterialTheme.typography.headlineMedium)
-                Text("${controller.agentTasks.size} recorded run(s)", style = MaterialTheme.typography.bodyMedium)
+                Text("${controller.agentTasks.size} session run(s)", style = MaterialTheme.typography.bodyMedium)
             }
             if (controller.agentTasks.isNotEmpty()) {
                 GlassCapsule(selected = false, onClick = { controller.clearAgentTasks() }) {
@@ -485,7 +480,7 @@ fun AgentTasksScreen(
             GlassCard {
                 Text("No tasks recorded yet", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
-                Text("Execute any Agent playbook or Research brief to see step-by-step execution logs here.", style = MaterialTheme.typography.bodyMedium)
+                Text("Run any Agent playbook or Research brief to inspect step-by-step execution here.", style = MaterialTheme.typography.bodyMedium)
             }
         } else {
             LazyColumn(
@@ -501,7 +496,7 @@ fun AgentTasksScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(task.goal, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                            Text(task.status.name, style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Emerald))
+                            Text(task.status.name, style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.Emerald))
                         }
                         Spacer(Modifier.height(8.dp))
                         task.steps.forEach { step ->
@@ -523,10 +518,6 @@ fun AgentTasksScreen(
     }
 }
 
-/**
- * Unique Dedicated Page: Live Page X-Ray Inspector — inspects active DOM scripts, iframes, storage,
- * blocked tracker domains, and computes live Privacy Grade.
- */
 @Composable
 fun PageXRayScreen(
     controller: M1caBrowserController,
@@ -537,6 +528,10 @@ fun PageXRayScreen(
     val snap = controller.activePageSnapshot
     val tab = controller.activeTab
     val blockedHosts = tab?.blockedHosts?.toList().orEmpty()
+    val siteAllowed = controller.adBlockEngine.isSiteAllowed(tab?.currentHost)
+    val mbSaved = String.format(Locale.ROOT, "%.1f MB", controller.sessionAdsBlocked * 0.085)
+    val secSaved = String.format(Locale.ROOT, "%.1fs", controller.sessionAdsBlocked * 0.14)
+
     val grade = when {
         tab == null || tab.isHome -> "A+"
         !tab.isHttps -> "C"
@@ -557,16 +552,13 @@ fun PageXRayScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onBack),
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(modifier = Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
                     IconsaxIcon(IconsaxGlyph.ARROW_LEFT, 19.dp, M1caColors.TextPrimary)
                 }
                 Spacer(Modifier.width(8.dp))
                 Column {
                     Text("Page X-Ray", style = MaterialTheme.typography.headlineMedium)
-                    Text("Live DOM & tracker telemetry scanner", style = MaterialTheme.typography.bodyMedium)
+                    Text("Saved $mbSaved & $secSaved this session", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.Emerald))
                 }
             }
             GlassCapsule(selected = false, onClick = { controller.refreshPageSnapshot() }) {
@@ -575,7 +567,6 @@ fun PageXRayScreen(
         }
 
         Spacer(Modifier.height(16.dp))
-
         GlassCard(highlighted = true) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -584,17 +575,14 @@ fun PageXRayScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(snap?.title ?: "No active webpage", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(snap?.url ?: "Open a site in Explore", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(snap?.url ?: "Open a site in Explore", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.width(10.dp))
                 Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(M1caColors.EmeraldFill),
+                    modifier = Modifier.size(48.dp).clip(CircleShape).background(M1caColors.EmeraldFill),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(grade, style = MaterialTheme.typography.titleLarge.copy(color = M1caColors.Emerald, fontWeight = FontWeight.Bold))
+                    Text(grade, style = MaterialTheme.typography.titleLarge.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.Emerald, fontWeight = FontWeight.Bold))
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -608,36 +596,39 @@ fun PageXRayScreen(
 
         Spacer(Modifier.height(14.dp))
         GlassCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("INTERCEPTED TRACKERS ON PAGE", style = MaterialTheme.typography.labelSmall)
-                Text("${tab?.blockedCount ?: 0} blocked", style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.Emerald))
+                Text("${tab?.blockedCount ?: 0} blocked", style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.Emerald))
             }
             Spacer(Modifier.height(10.dp))
             if (blockedHosts.isEmpty()) {
                 Text("Clean! No third-party ad or tracker hosts detected on this page.", style = MaterialTheme.typography.bodyMedium)
             } else {
                 blockedHosts.forEach { host ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconsaxIcon(IconsaxGlyph.SHIELD_TICK, 14.dp, M1caColors.Emerald)
                         Spacer(Modifier.width(8.dp))
-                        Text(host, style = MaterialTheme.typography.bodyMedium.copy(color = M1caColors.TextPrimary))
+                        Text(host, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.TextPrimary))
                     }
                 }
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
+        if (tab != null && !tab.isHome && !tab.currentHost.isNullOrBlank()) {
+            GlassButton(
+                text = if (siteAllowed) "Re-enable Shield for ${tab.currentHost}" else "Whitelist ${tab.currentHost}",
+                onClick = { controller.toggleAllowCurrentSite() },
+                glyph = IconsaxGlyph.SHIELD_TICK,
+                variant = GlassButtonVariant.SecondaryGlass,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(10.dp))
+        }
         GlassButton(
             text = "Manage AdBlock Rules",
             onClick = onOpenAdBlock,
-            glyph = IconsaxGlyph.SHIELD_TICK,
+            glyph = IconsaxGlyph.CPU,
             variant = GlassButtonVariant.PrimaryWhite,
             modifier = Modifier.fillMaxWidth()
         )
@@ -647,7 +638,7 @@ fun PageXRayScreen(
 @Composable
 private fun XRayStat(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MaterialTheme.typography.titleLarge)
+        Text(value, style = MaterialTheme.typography.titleLarge.copy(fontFamily = JetBrainsMonoFamily))
         Text(label, style = MaterialTheme.typography.labelSmall)
     }
 }

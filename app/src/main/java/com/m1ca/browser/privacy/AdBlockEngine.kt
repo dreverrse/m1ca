@@ -4,8 +4,11 @@ import android.content.Context
 import android.net.Uri
 import android.webkit.WebResourceResponse
 import com.m1ca.browser.nativecore.M1caRustCore
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.io.InputStreamReader
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -16,6 +19,8 @@ class AdBlockEngine {
     private val customBlocked: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val customAllowed: MutableSet<String> = ConcurrentHashMap.newKeySet()
     @Volatile
+    private var rulesFile: File? = null
+    @Volatile
     private var builtInBlob: String = ""
     @Volatile
     private var loaded: Boolean = false
@@ -24,6 +29,8 @@ class AdBlockEngine {
         if (loaded) return
         synchronized(this) {
             if (loaded) return
+            rulesFile = File(context.filesDir, "m1ca_adblock_rules.json")
+            loadPersistedCustomRules()
             runCatching {
                 context.assets.open(assetName).use { stream ->
                     BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
@@ -33,6 +40,11 @@ class AdBlockEngine {
             }
             loaded = true
         }
+    }
+
+    fun attachRulesFile(file: File) {
+        rulesFile = file
+        loadPersistedCustomRules()
     }
 
     fun loadFromLines(lines: Sequence<String>) {
@@ -55,11 +67,13 @@ class AdBlockEngine {
         if (clean.isNotEmpty()) {
             customAllowed.remove(clean)
             customBlocked.add(clean)
+            persistCustomRules()
         }
     }
 
     fun removeCustomBlock(domain: String) {
         customBlocked.remove(normalizeDomain(domain))
+        persistCustomRules()
     }
 
     fun allowDomain(domain: String) {
@@ -67,15 +81,53 @@ class AdBlockEngine {
         if (clean.isNotEmpty()) {
             customBlocked.remove(clean)
             customAllowed.add(clean)
+            persistCustomRules()
         }
     }
 
     fun removeAllowedDomain(domain: String) {
         customAllowed.remove(normalizeDomain(domain))
+        persistCustomRules()
+    }
+
+    fun isSiteAllowed(host: String?): Boolean {
+        if (host.isNullOrBlank()) return false
+        return isHostInSet(normalizeDomain(host), customAllowed)
     }
 
     fun getCustomBlocked(): List<String> = customBlocked.sorted()
     fun getCustomAllowed(): List<String> = customAllowed.sorted()
+
+    private fun loadPersistedCustomRules() {
+        val f = rulesFile ?: return
+        if (!f.exists()) return
+        runCatching {
+            val root = JSONObject(f.readText(Charsets.UTF_8))
+            root.optJSONArray("blocked")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val d = normalizeDomain(arr.optString(i))
+                    if (d.isNotEmpty()) customBlocked.add(d)
+                }
+            }
+            root.optJSONArray("allowed")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val d = normalizeDomain(arr.optString(i))
+                    if (d.isNotEmpty()) customAllowed.add(d)
+                }
+            }
+        }
+    }
+
+    private fun persistCustomRules() {
+        val f = rulesFile ?: return
+        runCatching {
+            val obj = JSONObject()
+            obj.put("blocked", JSONArray(customBlocked.sorted()))
+            obj.put("allowed", JSONArray(customAllowed.sorted()))
+            f.parentFile?.mkdirs()
+            f.writeText(obj.toString(), Charsets.UTF_8)
+        }
+    }
 
     fun isBlocked(requestUrl: String, pageHost: String? = null): Boolean {
         if (requestUrl.isBlank()) return false
@@ -88,13 +140,8 @@ class AdBlockEngine {
 
         if (isHostInSet(host, customBlocked)) return true
 
-        // Use native Rust engine if loaded, else ultra-fast HashSet label walk
-        val rustHit = if (builtInBlob.isNotEmpty()) {
-            M1caRustCore.matchBlockedDomain(host, builtInBlob)
-        } else null
-        if (rustHit == true || (rustHit == null && isHostInSet(host, builtInDomains))) {
-            return true
-        }
+        val rustHit = if (builtInBlob.isNotEmpty()) M1caRustCore.matchBlockedDomain(host, builtInBlob) else null
+        if (rustHit == true || (rustHit == null && isHostInSet(host, builtInDomains))) return true
 
         if (AD_HOST_PREFIXES.any { host.startsWith(it) }) return true
 
@@ -105,10 +152,8 @@ class AdBlockEngine {
         return false
     }
 
-    fun isBlockedUri(uri: Uri?, pageHost: String? = null): Boolean {
-        if (uri == null) return false
-        return isBlocked(uri.toString(), pageHost)
-    }
+    fun isBlockedUri(uri: Uri?, pageHost: String? = null): Boolean =
+        uri != null && isBlocked(uri.toString(), pageHost)
 
     fun emptyBlockedResponse(): WebResourceResponse = WebResourceResponse(
         "text/plain",

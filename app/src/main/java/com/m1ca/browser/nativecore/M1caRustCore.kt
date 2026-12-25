@@ -1,10 +1,5 @@
 package com.m1ca.browser.nativecore
 
-/**
- * JNI bridge to the native Rust engine (`libm1ca_core.so`).
- * Runs at native speed on Android devices (arm64-v8a / armeabi-v7a) and gracefully falls back
- * when executing pure JVM unit tests on desktop hosts.
- */
 object M1caRustCore {
 
     val isRustLoaded: Boolean = runCatching {
@@ -31,6 +26,9 @@ object M1caRustCore {
     @JvmStatic
     private external fun nativeSummarizeText(rawText: String, maxBullets: Int): String
 
+    @JvmStatic
+    private external fun nativeAnalyzeArticle(title: String, body: String): String
+
     fun matchBlockedDomain(host: String, blocklistBlob: String): Boolean? {
         if (!isRustLoaded) return null
         return runCatching { nativeMatchBlockedDomain(host, blocklistBlob) }.getOrNull()
@@ -49,5 +47,18 @@ object M1caRustCore {
         if (!isRustLoaded) return null
         val joined = runCatching { nativeSummarizeText(rawText, maxBullets) }.getOrNull() ?: return null
         return joined.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    fun analyzeArticle(title: String, body: String): Triple<Int, Int, String>? {
+        if (!isRustLoaded) return null
+        val encoded = runCatching { nativeAnalyzeArticle(title, body) }.getOrNull() ?: return null
+        val first = encoded.indexOf('|')
+        if (first <= 0) return null
+        val second = encoded.indexOf('|', first + 1)
+        if (second <= first) return null
+        val cb = encoded.substring(0, first).toIntOrNull() ?: return null
+        val sig = encoded.substring(first + 1, second).toIntOrNull() ?: return null
+        val answer = encoded.substring(second + 1)
+        return Triple(cb, sig, answer)
     }
 }

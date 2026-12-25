@@ -1,4 +1,4 @@
-name: Build m1ca Browser APK (Rust + Compose)
+name: Build m1ca v1.0.0 APK (Rust + R8 Compose)
 
 on:
   push:
@@ -8,10 +8,14 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      vcode:
-        description: 'versionCode (naikkan tiap rilis)'
+      vname:
+        description: 'Version name (e.g. 1.0.0)'
         required: false
-        default: '3'
+        default: '1.0.0'
+      vcode:
+        description: 'Version code'
+        required: false
+        default: '1'
 
 permissions:
   contents: write
@@ -49,7 +53,6 @@ jobs:
             NDK="$SDK/ndk/26.3.11579264"
           fi
           echo "ANDROID_NDK_DIR=$NDK" >> "$GITHUB_ENV"
-          echo "Using NDK: $NDK"
 
       - name: Test & Cross-Compile Rust Native Core (libm1ca_core.so)
         run: |
@@ -79,27 +82,33 @@ jobs:
           gradle-version: '8.7'
           validate-wrappers: false
 
-      - name: Run Unit Tests & Build Debug APK
+      - name: Run Unit Tests & Build R8 Minified Release APK
         run: |
-          gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace \
-            -Pvcode=${{ github.event.inputs.vcode || '3' }}
+          gradle :app:testDebugUnitTest :app:assembleRelease --no-daemon --stacktrace \
+            -Pvname=${{ github.event.inputs.vname || '1.0.0' }} \
+            -Pvcode=${{ github.event.inputs.vcode || '1' }}
 
-      - name: Rename APK for Release
+      - name: Prepare Release APK
         run: |
           set -euo pipefail
-          SRC="$(ls app/build/outputs/apk/debug/*.apk | head -1)"
-          cp "$SRC" "m1ca-build-${{ github.run_number }}.apk"
-          ls -lh "m1ca-build-${{ github.run_number }}.apk"
+          VNAME="${{ github.event.inputs.vname || '1.0.0' }}"
+          SRC="$(ls app/build/outputs/apk/release/*.apk | head -1)"
+          cp "$SRC" "m1ca-v${VNAME}.apk"
+          ls -lh "m1ca-v${VNAME}.apk"
 
-      - name: Publish APK to GitHub Releases
+      - name: Publish Official GitHub Release
         if: ${{ github.event_name != 'pull_request' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          APK="m1ca-build-${{ github.run_number }}.apk"
-          TAG="m1ca-build-${{ github.run_number }}"
-          gh release create "$TAG" "$APK" \
-            --title "m1ca Browser Build #${{ github.run_number }}" \
-            --notes "m1ca — Rust-powered, smoked-glass, ad-free AI Android Browser (Iconsax + Google + Split-View + Element Zapper + Page X-Ray + Tab Spaces). Commit: ${{ github.sha }}" \
-            --prerelease
+          VNAME="${{ github.event.inputs.vname || '1.0.0' }}"
+          TAG="v${VNAME}"
+          APK="m1ca-v${VNAME}.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" \
+              --title "m1ca ${TAG}" \
+              --notes "First official release of m1ca — ultra-lightweight Rust-powered Android AI Browser (120fps motion, smoked glass UI, transparent blurred search, Firefox-style Home with live Weather & AI News, Fullscreen Video, Split-View, Element Zapper, Anti-Clickbait, Bionic + TTS Reader, Knowledge Cards & Zero-Telemetry Privacy Shield)."
+          fi
