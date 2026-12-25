@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.VeilBrowser" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">@color/veil_accent</item>
+        <item name="colorPrimaryDark">@color/veil_bg</item>
+        <item name="colorAccent">@color/veil_accent</item>
+        <item name="android:windowBackground">@color/veil_bg</item>
+        <item name="android:statusBarColor">@color/veil_bg</item>
+        <item name="android:navigationBarColor">@color/veil_surface</item>
+    </style>
+
+    <style name="VeilAlertDialog" parent="Theme.AppCompat.Dialog.Alert">
+        <item name="colorAccent">@color/veil_accent</item>
+        <item name="android:background">@color/veil_surface</item>
+        <item name="android:textColorPrimary">@color/veil_text_primary</item>
+        <item name="android:textColorSecondary">@color/veil_text_secondary</item>
+    </style>
+</resources>

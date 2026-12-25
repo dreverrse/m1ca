@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Cleartext traffic is intercepted and blocked/upgraded in-app by HTTPS-Only Mode,
+         allowing explicit per-host temporary bypasses (e.g. local router 192.168.x.x) only on user consent. -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

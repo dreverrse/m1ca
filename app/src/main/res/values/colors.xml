@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="veil_bg">#0B0E14</color>
+    <color name="veil_surface">#131924</color>
+    <color name="veil_surface_alt">#1B2434</color>
+    <color name="veil_border">#243044</color>
+    <color name="veil_text_primary">#F3F4F6</color>
+    <color name="veil_text_secondary">#9CA3AF</color>
+    <color name="veil_accent">#10B981</color>
+    <color name="veil_accent_dark">#065F46</color>
+    <color name="veil_danger">#EF4444</color>
+    <color name="veil_warning">#F59E0B</color>
+</resources>

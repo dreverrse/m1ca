@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Veil Browser</string>
+    <string name="url_hint">Cari privat atau ketik URL…</string>
+    <string name="find_hint">Cari di halaman…</string>
+    <string name="cd_shield">Perisai Privasi</string>
+    <string name="cd_burn">Hapus Sesi Sekarang</string>
+    <string name="cd_menu">Menu</string>
+    <string name="cd_back">Kembali</string>
+    <string name="cd_forward">Maju</string>
+    <string name="cd_home">Beranda</string>
+    <string name="cd_bookmark">Bookmark Lokal</string>
+    <string name="cd_tabs">Daftar Tab</string>
+    <string name="cd_reload">Muat Ulang</string>
+    <string name="cd_prev">Sebelumnya</string>
+    <string name="cd_next">Berikutnya</string>
+    <string name="cd_close">Tutup</string>
+</resources>
