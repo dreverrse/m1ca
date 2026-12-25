@@ -1,2 +1,2 @@
--keep class com.obsidian.browser.** { *; }
+-keep class com.m1ca.browser.** { *; }
 -dontwarn android.webkit.**

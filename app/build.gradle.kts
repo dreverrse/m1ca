@@ -4,15 +4,15 @@ plugins {
 }
 
 android {
-    namespace = "com.obsidian.browser"
+    namespace = "com.m1ca.browser"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.obsidian.browser"
+        applicationId = "com.m1ca.browser"
         minSdk = 26
         targetSdk = 34
-        versionCode = (project.findProperty("vcode") as String?)?.toIntOrNull() ?: 2
-        versionName = (project.findProperty("vname") as String?) ?: "2.0.0"
+        versionCode = (project.findProperty("vcode") as String?)?.toIntOrNull() ?: 3
+        versionName = (project.findProperty("vname") as String?) ?: "3.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "LiquidObsidian"
+rootProject.name = "m1ca"
 include(":app")

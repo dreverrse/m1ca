@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.LiquidObsidian" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#050608</item>
-        <item name="android:statusBarColor">#050608</item>
-        <item name="android:navigationBarColor">#050608</item>
-        <item name="android:colorPrimary">#7DD3FC</item>
-        <item name="android:colorAccent">#7DD3FC</item>
+    <style name="Theme.M1ca" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#111214</item>
+        <item name="android:statusBarColor">#111214</item>
+        <item name="android:navigationBarColor">#111214</item>
+        <item name="android:colorPrimary">#FFFFFF</item>
+        <item name="android:colorAccent">#60A5FA</item>
     </style>
 </resources>
