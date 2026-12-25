@@ -62,12 +62,6 @@ jobs:
           cp "$SRC" "veil-browser-build-${{ github.run_number }}.apk"
           ls -lh "veil-browser-build-${{ github.run_number }}.apk"
 
-      - name: Upload Debug APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: veil-browser-apk
-          path: veil-browser-build-${{ github.run_number }}.apk
-
       - name: Publish APK to GitHub Releases
         if: ${{ github.event_name != 'pull_request' }}
         env:
