@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.m1ca.browser.browser.M1caBrowserController
 import com.m1ca.browser.data.LiveFeedsEngine
@@ -70,7 +71,7 @@ fun PrivacyDashboardScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.Canvas)
+            .background(M1caColors.StudioBackdropBrush)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = M1caSpacing.lg)
             .padding(bottom = M1caSpacing.FloatingNavClearance)
@@ -159,7 +160,7 @@ fun AdBlockSettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.Canvas)
+            .background(M1caColors.StudioBackdropBrush)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = M1caSpacing.lg)
             .padding(bottom = 28.dp)
@@ -215,7 +216,14 @@ fun AdBlockSettingsScreen(
 @Composable
 private fun RuleItemRow(domain: String, onRemove: () -> Unit) {
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(domain, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.TextPrimary))
+        Text(
+            domain,
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.TextPrimary),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(8.dp))
         IconsaxIcon(IconsaxGlyph.CLOSE, 16.dp, M1caColors.TextSecondary, Modifier.clickable(onClick = onRemove))
     }
 }
@@ -238,7 +246,7 @@ fun WebsitePermissionsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.Canvas)
+            .background(M1caColors.StudioBackdropBrush)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = M1caSpacing.lg)
             .padding(bottom = 28.dp)
@@ -282,9 +290,10 @@ fun WebsitePermissionsScreen(
 
 @Composable
 private fun LockedRow(label: String, state: String) {
-    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodyMedium.copy(color = M1caColors.TextPrimary))
-        Text(state, style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.Emerald))
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium.copy(color = M1caColors.TextPrimary), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.width(8.dp))
+        Text(state, style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.Emerald), maxLines = 1)
     }
 }
 
@@ -308,7 +317,7 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.Canvas)
+            .background(M1caColors.StudioBackdropBrush)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = M1caSpacing.lg)
             .padding(bottom = M1caSpacing.FloatingNavClearance)
@@ -468,14 +477,14 @@ fun SettingsScreen(
 @Composable
 private fun SubPageHeader(title: String, subtitle: String, onBack: () -> Unit) {
     Spacer(Modifier.height(16.dp))
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(modifier = Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
             IconsaxIcon(IconsaxGlyph.ARROW_LEFT, 19.dp, M1caColors.TextPrimary)
         }
         Spacer(Modifier.width(8.dp))
-        Column {
-            Text(title, style = MaterialTheme.typography.headlineMedium)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
     Spacer(Modifier.height(16.dp))
@@ -485,36 +494,37 @@ private fun SubPageHeader(title: String, subtitle: String, onBack: () -> Unit) {
 private fun NavLinkCard(title: String, subtitle: String, glyph: Char, onClick: () -> Unit) {
     GlassCard(contentPadding = PaddingValues(14.dp), onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconsaxIcon(glyph, 19.dp, M1caColors.TextPrimary)
+            IconsaxIcon(glyph, 19.dp, M1caColors.SkyBlue)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium)
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
+            Spacer(Modifier.width(8.dp))
             IconsaxIcon(IconsaxGlyph.ARROW_RIGHT, 14.dp, M1caColors.TextMuted)
         }
     }
 }
 
 @Composable
-private fun ModalInputField(label: String, value: String, onValueChange: (String) -> Unit, placeholder: String) {
+internal fun ModalInputField(label: String, value: String, onValueChange: (String) -> Unit, placeholder: String) {
     Text(label, style = MaterialTheme.typography.labelSmall)
     Spacer(Modifier.height(4.dp))
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(M1caRadius.sm))
-            .background(M1caColors.CanvasDeep.copy(alpha = 0.78f))
-            .border(1.dp, M1caColors.GlassBorder, RoundedCornerShape(M1caRadius.sm))
+            .background(M1caColors.ElevatedSurface)
+            .border(1.dp, M1caColors.GlassBorderStrong, RoundedCornerShape(M1caRadius.sm))
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
-        if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium)
+        if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium.copy(color = M1caColors.TextMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = M1caColors.TextPrimary),
-            cursorBrush = SolidColor(M1caColors.PureWhite),
+            cursorBrush = SolidColor(M1caColors.SkyBlue),
             modifier = Modifier.fillMaxWidth()
         )
     }

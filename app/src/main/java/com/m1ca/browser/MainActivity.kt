@@ -54,6 +54,12 @@ class MainActivity : ComponentActivity() {
         // Request highest supported display refresh rate (60/90/120/144Hz) for ultra-smooth motion
         requestHighestRefreshRate()
 
+        // Crisp dark system bar icons on our bright Blue & White Liquid Glass canvas
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
+
         val app = application as M1caApplication
         applyAntiScreenshotFlag(app.privacyConfig.antiScreenshot)
         runCatching { startService(Intent(this, SessionCleanupService::class.java)) }

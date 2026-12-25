@@ -93,7 +93,7 @@ fun AiChatScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.Canvas)
+            .background(M1caColors.StudioBackdropBrush)
             .padding(horizontal = M1caSpacing.lg)
             .padding(bottom = M1caSpacing.FloatingNavClearance)
     ) {
@@ -182,7 +182,7 @@ fun AgentModeScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.Canvas)
+            .background(M1caColors.StudioBackdropBrush)
             .padding(horizontal = M1caSpacing.lg)
             .padding(bottom = M1caSpacing.FloatingNavClearance)
     ) {
@@ -246,7 +246,7 @@ fun ResearchModeScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.Canvas)
+            .background(M1caColors.StudioBackdropBrush)
             .padding(horizontal = M1caSpacing.lg)
             .padding(bottom = M1caSpacing.FloatingNavClearance)
     ) {
@@ -333,7 +333,7 @@ fun PageSummaryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.Canvas)
+            .background(M1caColors.StudioBackdropBrush)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = M1caSpacing.lg)
             .padding(bottom = M1caSpacing.FloatingNavClearance)
@@ -379,10 +379,18 @@ fun PageSummaryScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("ANTI-CLICKBAIT SIGNAL", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlueSoft))
+                    Text(
+                        "ANTI-CLICKBAIT SIGNAL",
+                        style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlueSoft),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         "${analysis.verdict} (${analysis.clickbaitScore}/100)",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = scoreColor)
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = scoreColor),
+                        maxLines = 1
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -452,7 +460,7 @@ fun AgentTasksScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.Canvas)
+            .background(M1caColors.StudioBackdropBrush)
             .padding(horizontal = M1caSpacing.lg)
     ) {
         Spacer(Modifier.height(16.dp))
@@ -464,11 +472,12 @@ fun AgentTasksScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text("Agent Tasks", style = MaterialTheme.typography.headlineMedium)
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Agent Tasks", style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${controller.agentTasks.size} session run(s)", style = MaterialTheme.typography.bodyMedium)
             }
             if (controller.agentTasks.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
                 GlassCapsule(selected = false, onClick = { controller.clearAgentTasks() }) {
                     Text("Clear", style = MaterialTheme.typography.labelSmall)
                 }
@@ -542,7 +551,7 @@ fun PageXRayScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.Canvas)
+            .background(M1caColors.StudioBackdropBrush)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = M1caSpacing.lg, vertical = M1caSpacing.lg)
     ) {
@@ -551,16 +560,20 @@ fun PageXRayScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
                 Box(modifier = Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
                     IconsaxIcon(IconsaxGlyph.ARROW_LEFT, 19.dp, M1caColors.TextPrimary)
                 }
                 Spacer(Modifier.width(8.dp))
-                Column {
-                    Text("Page X-Ray", style = MaterialTheme.typography.headlineMedium)
-                    Text("Saved $mbSaved & $secSaved this session", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.Emerald))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Page X-Ray", style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Saved $mbSaved & $secSaved this session", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.Emerald), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            Spacer(Modifier.width(8.dp))
             GlassCapsule(selected = false, onClick = { controller.refreshPageSnapshot() }) {
                 IconsaxIcon(IconsaxGlyph.REFRESH, 15.dp, M1caColors.TextPrimary)
             }

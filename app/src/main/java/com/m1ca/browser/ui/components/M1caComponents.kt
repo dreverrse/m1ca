@@ -24,16 +24,20 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -68,6 +73,9 @@ import com.m1ca.browser.design.M1caRadius
 import com.m1ca.browser.design.M1caSpacing
 import com.m1ca.browser.design.SmokedGlassBox
 import com.m1ca.browser.design.springClickable
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.hazeChild
 import java.util.Locale
 
 @Composable
@@ -92,7 +100,7 @@ fun GlassCard(
         surfaceColor = if (highlighted) M1caColors.SmokeGlassStrong else M1caColors.SmokeGlass,
         borderColor = border,
         useBackdropBlur = useBackdropBlur,
-        shadowElevation = if (highlighted) 12.dp else 6.dp
+        shadowElevation = if (highlighted) 10.dp else 5.dp
     ) {
         Column(
             modifier = Modifier
@@ -112,12 +120,12 @@ fun GlassCapsule(
     content: @Composable () -> Unit
 ) {
     val bg by animateColorAsState(
-        targetValue = if (selected) M1caColors.PureWhite else M1caColors.SmokeGlassSubtle,
+        targetValue = if (selected) M1caColors.SkyBlue else M1caColors.SmokeGlass,
         animationSpec = tween(160),
         label = "capBg"
     )
     val border by animateColorAsState(
-        targetValue = if (selected) M1caColors.PureWhite else M1caColors.GlassBorder,
+        targetValue = if (selected) M1caColors.SkyBlue else M1caColors.GlassBorder,
         animationSpec = tween(160),
         label = "capBorder"
     )
@@ -127,7 +135,7 @@ fun GlassCapsule(
         shape = shape,
         surfaceColor = bg,
         borderColor = border,
-        shadowElevation = if (selected) 8.dp else 3.dp
+        shadowElevation = if (selected) 7.dp else 3.dp
     ) {
         Box(modifier = Modifier.padding(contentPadding), contentAlignment = Alignment.Center) {
             content()
@@ -149,19 +157,19 @@ fun GlassButton(
     val shape = RoundedCornerShape(M1caRadius.capsule)
     val bg = when {
         !enabled -> M1caColors.SmokeGlassSubtle
-        variant == GlassButtonVariant.PrimaryWhite -> M1caColors.PureWhite
+        variant == GlassButtonVariant.PrimaryWhite -> M1caColors.SkyBlue
         variant == GlassButtonVariant.Danger -> M1caColors.DangerFill
-        else -> M1caColors.SmokeGlass
+        else -> M1caColors.SmokeGlassStrong
     }
     val border = when {
         !enabled -> M1caColors.GlassBorderSubtle
-        variant == GlassButtonVariant.PrimaryWhite -> M1caColors.PureWhite
+        variant == GlassButtonVariant.PrimaryWhite -> M1caColors.SkyBlue
         variant == GlassButtonVariant.Danger -> M1caColors.Danger.copy(alpha = 0.45f)
         else -> M1caColors.GlassBorderStrong
     }
     val fg = when {
         !enabled -> M1caColors.TextMuted
-        variant == GlassButtonVariant.PrimaryWhite -> M1caColors.OnWhite
+        variant == GlassButtonVariant.PrimaryWhite -> Color.White
         variant == GlassButtonVariant.Danger -> M1caColors.Danger
         else -> M1caColors.TextPrimary
     }
@@ -173,22 +181,24 @@ fun GlassButton(
         shape = shape,
         surfaceColor = bg,
         borderColor = border,
-        shadowElevation = if (variant == GlassButtonVariant.PrimaryWhite) 12.dp else 5.dp
+        shadowElevation = if (variant == GlassButtonVariant.PrimaryWhite) 10.dp else 4.dp
     ) {
         Row(
             modifier = Modifier
-                .padding(horizontal = 20.dp, vertical = 13.dp)
+                .padding(horizontal = 18.dp, vertical = 13.dp)
                 .align(Alignment.Center),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
             if (glyph != null) {
                 IconsaxIcon(glyph = glyph, size = 16.dp, tint = fg)
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(7.dp))
             }
             Text(
                 text = text,
-                style = MaterialTheme.typography.labelLarge.copy(color = fg, fontWeight = FontWeight.SemiBold)
+                style = MaterialTheme.typography.labelLarge.copy(color = fg, fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -203,12 +213,12 @@ fun GlassToggle(
     subtitle: String? = null
 ) {
     val trackBg by animateColorAsState(
-        targetValue = if (checked) M1caColors.PureWhite else M1caColors.SmokeGlassSubtle,
+        targetValue = if (checked) M1caColors.SkyBlue else M1caColors.CanvasDeep,
         animationSpec = tween(160),
         label = "toggleTrack"
     )
     val thumbColor by animateColorAsState(
-        targetValue = if (checked) M1caColors.OnWhite else M1caColors.TextSecondary,
+        targetValue = Color.White,
         animationSpec = tween(160),
         label = "toggleThumb"
     )
@@ -243,7 +253,7 @@ fun GlassToggle(
                 .height(26.dp)
                 .clip(RoundedCornerShape(M1caRadius.capsule))
                 .background(trackBg)
-                .border(1.dp, if (checked) M1caColors.PureWhite else M1caColors.GlassBorder, RoundedCornerShape(M1caRadius.capsule))
+                .border(1.dp, if (checked) M1caColors.SkyBlue else M1caColors.GlassBorder, RoundedCornerShape(M1caRadius.capsule))
                 .padding(2.dp),
             contentAlignment = Alignment.CenterStart
         ) {
@@ -251,6 +261,7 @@ fun GlassToggle(
                 modifier = Modifier
                     .offset(x = thumbOffset)
                     .size(18.dp)
+                    .shadow(3.dp, CircleShape)
                     .clip(CircleShape)
                     .background(thumbColor)
             )
@@ -280,11 +291,9 @@ fun M1caFloatingComposer(
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clip(shape).springClickable(onClick = onClick) else Modifier),
         shape = shape,
-        surfaceColor = M1caColors.SmokeGlass,
+        surfaceColor = M1caColors.SmokeGlassStrong,
         borderColor = M1caColors.GlassBorderStrong,
-        useBackdropBlur = true,
-        shadowElevation = 18.dp,
-        blurRadius = 20.dp
+        shadowElevation = 14.dp
     ) {
         Column(
             modifier = Modifier
@@ -298,7 +307,8 @@ fun M1caFloatingComposer(
                         style = MaterialTheme.typography.bodyLarge.copy(
                             color = if (value.isEmpty()) M1caColors.TextSecondary else M1caColors.TextPrimary
                         ),
-                        maxLines = 2
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 } else {
                     if (value.isEmpty()) {
@@ -309,7 +319,7 @@ fun M1caFloatingComposer(
                         onValueChange = onValueChange,
                         maxLines = 3,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = M1caColors.TextPrimary),
-                        cursorBrush = SolidColor(M1caColors.PureWhite),
+                        cursorBrush = SolidColor(M1caColors.SkyBlue),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(onGo = { if (canSubmit) onSubmit() }),
                         modifier = Modifier.fillMaxWidth()
@@ -317,47 +327,57 @@ fun M1caFloatingComposer(
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
                     if (onAttachClick != null) {
                         Box(
                             modifier = Modifier
                                 .size(30.dp)
                                 .clip(CircleShape)
-                                .background(M1caColors.WhiteGlassFill)
-                                .border(1.dp, M1caColors.GlassBorder, CircleShape)
+                                .background(M1caColors.SkyBlueFill)
+                                .border(1.dp, M1caColors.SkyBlueBorder, CircleShape)
                                 .springClickable(onClick = onAttachClick),
                             contentAlignment = Alignment.Center
                         ) {
-                            IconsaxIcon(IconsaxGlyph.ADD, size = 15.dp, tint = M1caColors.TextPrimary)
+                            IconsaxIcon(IconsaxGlyph.ADD, size = 15.dp, tint = M1caColors.SkyBlue)
                         }
                     }
 
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(M1caRadius.capsule))
-                            .background(M1caColors.CanvasDeep.copy(alpha = 0.65f))
+                            .background(M1caColors.CanvasDeep)
                             .border(1.dp, M1caColors.GlassBorder, RoundedCornerShape(M1caRadius.capsule))
                             .springClickable(onClick = onModeClick)
                             .padding(horizontal = 11.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(modeLabel, style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.TextPrimary))
+                        Text(
+                            modeLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.TextPrimary),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Spacer(Modifier.width(4.dp))
-                        IconsaxIcon(IconsaxGlyph.ARROW_RIGHT, size = 11.dp, tint = M1caColors.TextSecondary)
+                        IconsaxIcon(IconsaxGlyph.ARROW_RIGHT, size = 11.dp, tint = M1caColors.SkyBlue)
                     }
                 }
 
+                Spacer(Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(if (canSubmit || readOnly) M1caColors.PureWhite else M1caColors.WhiteGlassFill)
+                        .background(if (canSubmit || readOnly) M1caColors.SkyBlue else M1caColors.CanvasDeep)
                         .springClickable(enabled = canSubmit || onClick != null) {
                             if (readOnly && onClick != null) onClick() else onSubmit()
                         },
@@ -366,7 +386,7 @@ fun M1caFloatingComposer(
                     IconsaxIcon(
                         glyph = IconsaxGlyph.ARROW_UP,
                         size = 16.dp,
-                        tint = if (canSubmit || readOnly) M1caColors.OnWhite else M1caColors.TextMuted
+                        tint = if (canSubmit || readOnly) Color.White else M1caColors.TextMuted
                     )
                 }
             }
@@ -381,14 +401,14 @@ fun GlassSearchBar(
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
     placeholder: String = "Search Google or type URL…",
-    useBackdropBlur: Boolean = true
+    useBackdropBlur: Boolean = false
 ) {
     val shape = RoundedCornerShape(M1caRadius.capsule)
     SmokedGlassBox(
         modifier = modifier.fillMaxWidth(),
         shape = shape,
         surfaceColor = M1caColors.SmokeGlassStrong,
-        borderColor = if (value.isNotEmpty()) M1caColors.GlassBorderStrong else M1caColors.GlassBorder,
+        borderColor = if (value.isNotEmpty()) M1caColors.SkyBlueBorder else M1caColors.GlassBorder,
         useBackdropBlur = useBackdropBlur
     ) {
         Row(
@@ -397,30 +417,25 @@ fun GlassSearchBar(
                 .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconsaxIcon(IconsaxGlyph.SEARCH, size = 17.dp, tint = M1caColors.TextSecondary)
+            IconsaxIcon(IconsaxGlyph.SEARCH, size = 17.dp, tint = M1caColors.SkyBlue)
             Spacer(Modifier.width(10.dp))
             Box(modifier = Modifier.weight(1f)) {
                 if (value.isEmpty()) {
-                    Text(placeholder, style = MaterialTheme.typography.bodyMedium.copy(color = M1caColors.TextMuted), maxLines = 1)
+                    Text(placeholder, style = MaterialTheme.typography.bodyMedium.copy(color = M1caColors.TextMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 BasicTextField(
                     value = value,
                     onValueChange = onValueChange,
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = M1caColors.TextPrimary),
-                    cursorBrush = SolidColor(M1caColors.PureWhite),
+                    cursorBrush = SolidColor(M1caColors.SkyBlue),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { onSubmit() }),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
             if (value.isNotEmpty()) {
-                IconsaxIcon(
-                    IconsaxGlyph.CLOSE,
-                    size = 16.dp,
-                    tint = M1caColors.TextSecondary,
-                    modifier = Modifier.clickable { onValueChange("") }
-                )
+                IconsaxIcon(IconsaxGlyph.CLOSE, 16.dp, M1caColors.TextSecondary, Modifier.clickable { onValueChange("") })
             }
         }
     }
@@ -446,17 +461,17 @@ fun AIMessageBubble(
             bottomEnd = if (isUser) 6.dp else M1caRadius.md
         )
         SmokedGlassBox(
-            modifier = Modifier.widthIn(max = 315.dp),
+            modifier = Modifier.widthIn(max = 310.dp),
             shape = shape,
-            surfaceColor = if (isUser) M1caColors.PureWhite else M1caColors.SmokeGlass,
-            borderColor = if (isUser) M1caColors.PureWhite else M1caColors.GlassBorder
+            surfaceColor = if (isUser) M1caColors.SkyBlue else M1caColors.SmokeGlassStrong,
+            borderColor = if (isUser) M1caColors.SkyBlue else M1caColors.GlassBorder
         ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
                 if (!metaLabel.isNullOrBlank()) {
                     Text(
                         text = metaLabel,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            color = if (isUser) M1caColors.OnWhite.copy(alpha = 0.65f) else M1caColors.SkyBlueSoft
+                            color = if (isUser) Color.White.copy(alpha = 0.78f) else M1caColors.SkyBlue
                         )
                     )
                     Spacer(Modifier.height(4.dp))
@@ -464,13 +479,13 @@ fun AIMessageBubble(
                 Text(
                     text = text,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        color = if (isUser) M1caColors.OnWhite else M1caColors.TextPrimary
+                        color = if (isUser) Color.White else M1caColors.TextPrimary
                     )
                 )
                 if (!actionLabel.isNullOrBlank() && onActionClick != null) {
                     Spacer(Modifier.height(10.dp))
                     GlassCapsule(selected = true, onClick = onActionClick) {
-                        Text(actionLabel, style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.OnWhite))
+                        Text(actionLabel, style = MaterialTheme.typography.labelMedium.copy(color = Color.White))
                     }
                 }
             }
@@ -487,140 +502,146 @@ enum class M1caNavTab(val label: String, val glyph: Char) {
 }
 
 /**
- * Ultra-clean Frosted Blur Floating Dock inspired by https://ibb.co.com/v4YzVh6X:
- * - Translucent frosted glass rounded bar (24dp corners) with subtle white rim highlight
- * - 5 crisp icon-only slots (zero cramped text!)
- * - Center Agent slot uses the official m1ca logo!
- * - Single gliding pure-white active dot beneath the selected icon at 120fps spring physics!
+ * REAL iPhone-Grade Backdrop Blur Floating Dock powered by Haze 0.7.3 (RenderEffect on Android 12+):
+ * - Genuinely blurs scrolling cards, colors & text underneath in real time at 120fps!
+ * - Luminous Blue & White iOS Liquid Glass rim border + sheen
+ * - 5 crisp icons with the official m1ca logo in the center for AI Agent
+ * - Gliding m1ca Blue active dot beneath the selected icon
  */
 @Composable
 fun FloatingNavigation(
     activeTab: M1caNavTab,
     onSelect: (M1caNavTab) -> Unit,
+    hazeState: HazeState,
     modifier: Modifier = Modifier
 ) {
-    val dockShape = RoundedCornerShape(24.dp)
+    val dockShape = RoundedCornerShape(26.dp)
     val tabs = M1caNavTab.entries
     val activeIdx = tabs.indexOf(activeTab).coerceAtLeast(0)
 
-    SmokedGlassBox(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 14.dp),
-        shape = dockShape,
-        surfaceColor = Color(0xB315171C),
-        borderColor = Color(0x30FFFFFF),
-        useBackdropBlur = true,
-        shadowElevation = 22.dp,
-        blurRadius = 24.dp
+            .padding(horizontal = 22.dp, vertical = 14.dp),
+        contentAlignment = Alignment.Center
     ) {
-        // Subtle frosted acrylic horizontal sheen like the reference blur dock
         Box(
             modifier = Modifier
-                .matchParentSize()
+                .widthIn(max = 380.dp)
+                .fillMaxWidth()
+                .height(62.dp)
+                .shadow(
+                    elevation = 18.dp,
+                    shape = dockShape,
+                    ambientColor = Color(0x3D2563EB),
+                    spotColor = Color(0x331D4ED8)
+                )
+                .clip(dockShape)
+                .hazeChild(
+                    state = hazeState,
+                    shape = dockShape,
+                    style = HazeStyle(
+                        tint = Color(0x94FFFFFF),
+                        blurRadius = 26.dp,
+                        noiseFactor = 0.06f
+                    )
+                )
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0x24FFFFFF),
-                            Color(0x0AFFFFFF),
-                            Color(0x14FFFFFF)
+                            Color(0x55FFFFFF),
+                            Color(0x28DCEBFF),
+                            Color(0x40FFFFFF)
                         )
                     )
                 )
-        )
-
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(60.dp)
-                .padding(horizontal = 10.dp)
+                .border(1.1.dp, Color(0xE6FFFFFF), dockShape)
         ) {
-            val slotWidth = maxWidth / tabs.size
-            val dotCenterX by animateDpAsState(
-                targetValue = slotWidth * activeIdx + (slotWidth / 2) - 2.5.dp,
-                animationSpec = spring(
-                    dampingRatio = 0.78f,
-                    stiffness = Spring.StiffnessMediumLow
-                ),
-                label = "navDotGlide"
-            )
-
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 10.dp)
             ) {
-                tabs.forEach { tab ->
-                    val selected = tab == activeTab
-                    val fg by animateColorAsState(
-                        targetValue = if (selected) M1caColors.PureWhite else Color(0x99FFFFFF),
-                        animationSpec = tween(160),
-                        label = "navIconTint"
-                    )
-                    val scale by animateFloatAsState(
-                        targetValue = if (selected) 1.08f else 0.96f,
-                        animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
-                        label = "navIconScale"
-                    )
+                val slotWidth = maxWidth / tabs.size
+                val dotCenterX by animateDpAsState(
+                    targetValue = slotWidth * activeIdx + (slotWidth / 2) - 2.5.dp,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                    label = "navDotGlide"
+                )
 
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { onSelect(tab) }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (tab == M1caNavTab.AGENT) {
-                            // Official m1ca logo as the center AI Agent icon!
-                            val logoShape = RoundedCornerShape(8.dp)
-                            Image(
-                                painter = painterResource(id = R.drawable.m1ca_logo),
-                                contentDescription = "m1ca AI Agent",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .offset(y = (-2).dp)
-                                    .size(25.dp)
-                                    .graphicsLayer {
-                                        scaleX = scale
-                                        scaleY = scale
-                                        alpha = if (selected) 1f else 0.78f
-                                    }
-                                    .clip(logoShape)
-                                    .border(
-                                        width = if (selected) 1.4.dp else 0.8.dp,
-                                        color = if (selected) M1caColors.PureWhite else Color(0x45FFFFFF),
-                                        shape = logoShape
-                                    )
-                            )
-                        } else {
-                            IconsaxIcon(
-                                glyph = tab.glyph,
-                                size = 22.dp,
-                                tint = fg,
-                                modifier = Modifier
-                                    .offset(y = (-2).dp)
-                                    .graphicsLayer {
-                                        scaleX = scale
-                                        scaleY = scale
-                                    }
-                            )
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    tabs.forEach { tab ->
+                        val selected = tab == activeTab
+                        val fg by animateColorAsState(
+                            targetValue = if (selected) M1caColors.SkyBlue else Color(0x8C071226),
+                            animationSpec = tween(160),
+                            label = "navIconTint"
+                        )
+                        val scale by animateFloatAsState(
+                            targetValue = if (selected) 1.09f else 0.96f,
+                            animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
+                            label = "navIconScale"
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { onSelect(tab) }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (tab == M1caNavTab.AGENT) {
+                                val logoShape = RoundedCornerShape(9.dp)
+                                Image(
+                                    painter = painterResource(id = R.drawable.m1ca_logo),
+                                    contentDescription = "m1ca AI Agent",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .offset(y = (-2).dp)
+                                        .size(26.dp)
+                                        .graphicsLayer {
+                                            scaleX = scale
+                                            scaleY = scale
+                                            alpha = if (selected) 1f else 0.82f
+                                        }
+                                        .clip(logoShape)
+                                        .border(
+                                            width = if (selected) 1.6.dp else 1.dp,
+                                            color = if (selected) M1caColors.SkyBlue else Color.White,
+                                            shape = logoShape
+                                        )
+                                )
+                            } else {
+                                IconsaxIcon(
+                                    glyph = tab.glyph,
+                                    size = 22.dp,
+                                    tint = fg,
+                                    modifier = Modifier
+                                        .offset(y = (-2).dp)
+                                        .graphicsLayer { scaleX = scale; scaleY = scale }
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            // Signature gliding pure-white active dot under the active icon (exact match to reference!)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .offset(x = dotCenterX, y = (-8).dp)
-                    .size(5.dp)
-                    .clip(CircleShape)
-                    .background(M1caColors.PureWhite)
-            )
+                // Gliding m1ca Blue active dot (exact iPhone frosted dock indicator)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .offset(x = dotCenterX, y = (-8).dp)
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(M1caColors.SkyBlue)
+                )
+            }
         }
     }
 }
@@ -644,17 +665,16 @@ fun BrowserToolbar(
     SmokedGlassBox(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         shape = RoundedCornerShape(M1caRadius.capsule),
         surfaceColor = M1caColors.SmokeGlassStrong,
         borderColor = M1caColors.GlassBorderStrong,
-        useBackdropBlur = true,
-        shadowElevation = 12.dp
+        shadowElevation = 10.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 6.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ToolbarGlyphBtn(
@@ -668,19 +688,20 @@ fun BrowserToolbar(
                 modifier = Modifier
                     .clip(RoundedCornerShape(M1caRadius.capsule))
                     .springClickable(onClick = onShieldClick)
-                    .padding(horizontal = 5.dp, vertical = 4.dp),
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconsaxIcon(IconsaxGlyph.SHIELD_TICK, size = 17.dp, tint = M1caColors.Emerald)
+                IconsaxIcon(IconsaxGlyph.SHIELD_TICK, size = 16.dp, tint = M1caColors.Emerald)
                 if (blockedCount > 0) {
-                    Spacer(Modifier.width(3.dp))
+                    Spacer(Modifier.width(2.dp))
                     Text(
                         text = if (blockedCount > 99) "99+" else "$blockedCount",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = JetBrainsMonoFamily,
                             color = M1caColors.Emerald,
                             fontWeight = FontWeight.SemiBold
-                        )
+                        ),
+                        maxLines = 1
                     )
                 }
             }
@@ -689,21 +710,21 @@ fun BrowserToolbar(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(M1caRadius.capsule))
-                    .background(M1caColors.CanvasDeep.copy(alpha = 0.72f))
+                    .background(M1caColors.CanvasDeep)
                     .border(1.dp, M1caColors.GlassBorderSubtle, RoundedCornerShape(M1caRadius.capsule))
                     .clickable(onClick = onAddressClick)
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                    .padding(horizontal = 9.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconsaxIcon(
                     glyph = if (isHttps) IconsaxGlyph.LOCK else IconsaxGlyph.UNLOCK,
-                    size = 13.dp,
+                    size = 12.dp,
                     tint = if (isHttps) M1caColors.Emerald else M1caColors.Amber
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(5.dp))
                 Text(
-                    text = displayUrl.ifBlank { "Search Google or enter URL" },
-                    style = MaterialTheme.typography.bodyMedium.copy(
+                    text = displayUrl.ifBlank { "Search Google or URL" },
+                    style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = JetBrainsMonoFamily,
                         color = M1caColors.TextPrimary
                     ),
@@ -714,27 +735,23 @@ fun BrowserToolbar(
 
             Box(
                 modifier = Modifier
-                    .padding(start = 4.dp)
-                    .size(30.dp)
+                    .padding(start = 3.dp)
+                    .size(28.dp)
                     .clip(CircleShape)
                     .background(if (zapModeActive) M1caColors.SkyBlueFill else Color.Transparent)
                     .border(1.dp, if (zapModeActive) M1caColors.SkyBlueBorder else Color.Transparent, CircleShape)
                     .springClickable(onClick = onZapToggle),
                 contentAlignment = Alignment.Center
             ) {
-                IconsaxIcon(
-                    glyph = IconsaxGlyph.FLASH,
-                    size = 16.dp,
-                    tint = if (zapModeActive) M1caColors.SkyBlue else M1caColors.TextSecondary
-                )
+                IconsaxIcon(IconsaxGlyph.FLASH, 15.dp, if (zapModeActive) M1caColors.SkyBlue else M1caColors.TextSecondary)
             }
 
             Box(
                 modifier = Modifier
                     .padding(start = 2.dp)
-                    .size(26.dp)
+                    .size(24.dp)
                     .clip(RoundedCornerShape(7.dp))
-                    .border(1.2.dp, M1caColors.GlassBorderStrong, RoundedCornerShape(7.dp))
+                    .border(1.2.dp, M1caColors.SkyBlueBorder, RoundedCornerShape(7.dp))
                     .springClickable(onClick = onTabsClick),
                 contentAlignment = Alignment.Center
             ) {
@@ -742,7 +759,7 @@ fun BrowserToolbar(
                     text = "$tabCount",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = JetBrainsMonoFamily,
-                        color = M1caColors.TextPrimary,
+                        color = M1caColors.SkyBlue,
                         fontWeight = FontWeight.Bold
                     )
                 )
@@ -757,12 +774,12 @@ fun BrowserToolbar(
 private fun ToolbarGlyphBtn(glyph: Char, tint: Color, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(30.dp)
+            .size(28.dp)
             .clip(CircleShape)
             .springClickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        IconsaxIcon(glyph = glyph, size = 17.dp, tint = tint)
+        IconsaxIcon(glyph = glyph, size = 16.dp, tint = tint)
     }
 }
 
@@ -778,12 +795,7 @@ fun BrowserTabCard(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    GlassCard(
-        modifier = modifier,
-        highlighted = isActive,
-        contentPadding = PaddingValues(14.dp),
-        onClick = onSelect
-    ) {
+    GlassCard(modifier = modifier, highlighted = isActive, contentPadding = PaddingValues(14.dp), onClick = onSelect) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconsaxIcon(
                 glyph = if (isHttps) IconsaxGlyph.LOCK else IconsaxGlyph.UNLOCK,
@@ -795,13 +807,13 @@ fun BrowserTabCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = title.ifBlank { "New Tab" },
-                        style = MaterialTheme.typography.titleMedium.copy(color = if (isActive) M1caColors.PureWhite else M1caColors.TextPrimary),
+                        style = MaterialTheme.typography.titleMedium.copy(color = if (isActive) M1caColors.SkyBlue else M1caColors.TextPrimary),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text(spaceName, style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlueSoft))
+                    Text(spaceName, style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlue))
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
@@ -823,9 +835,6 @@ fun BrowserTabCard(
     }
 }
 
-/**
- * Privacy Analytics Card with live Data Saved (MB) & Time Saved (s) counter + emerald sparkline.
- */
 @Composable
 fun PrivacyStatusCard(
     adsBlocked: Int,
@@ -844,21 +853,27 @@ fun PrivacyStatusCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconsaxIcon(IconsaxGlyph.SHIELD_TICK, size = 19.dp, tint = M1caColors.Emerald)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                IconsaxIcon(IconsaxGlyph.SHIELD_TICK, size = 19.dp, tint = M1caColors.SkyBlue)
                 Spacer(Modifier.width(8.dp))
                 Column {
-                    Text("m1ca Shield", style = MaterialTheme.typography.titleMedium)
-                    Text(rustLabel, style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.SkyBlueSoft))
+                    Text("m1ca Shield", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    Text(
+                        rustLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.SkyBlue),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
+            Spacer(Modifier.width(8.dp))
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(M1caRadius.capsule))
-                    .background(M1caColors.EmeraldFill)
+                    .background(M1caColors.SkyBlueFill)
                     .padding(horizontal = 9.dp, vertical = 4.dp)
             ) {
-                Text(if (httpsOnly) "HTTPS-Only" else "Shield ON", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Emerald))
+                Text(if (httpsOnly) "HTTPS-Only" else "Shield ON", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlue))
             }
         }
 
@@ -868,15 +883,15 @@ fun PrivacyStatusCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Bottom
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "$adsBlocked",
-                    style = MaterialTheme.typography.displaySmall.copy(fontFamily = JetBrainsMonoFamily)
+                    style = MaterialTheme.typography.displaySmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.SkyBlue)
                 )
-                Text("trackers blocked • $mbSaved & $secSaved saved", style = MaterialTheme.typography.labelSmall)
+                Text("blocked • $mbSaved & $secSaved saved", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 
-            Canvas(modifier = Modifier.width(104.dp).height(38.dp)) {
+            Canvas(modifier = Modifier.width(96.dp).height(36.dp)) {
                 val pts = listOf(0.76f, 0.54f, 0.64f, 0.34f, 0.44f, 0.2f, 0.12f)
                 val dx = size.width / (pts.size - 1)
                 val path = Path()
@@ -891,15 +906,15 @@ fun PrivacyStatusCard(
                     }
                 }
                 fill.lineTo(size.width, size.height); fill.close()
-                drawPath(fill, Brush.verticalGradient(listOf(M1caColors.Emerald.copy(alpha = 0.25f), Color.Transparent)))
-                drawPath(path, M1caColors.Emerald, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
-                drawCircle(M1caColors.Emerald, 3.2.dp.toPx(), Offset(size.width, size.height * pts.last()))
+                drawPath(fill, Brush.verticalGradient(listOf(M1caColors.SkyBlue.copy(alpha = 0.24f), Color.Transparent)))
+                drawPath(path, M1caColors.SkyBlue, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+                drawCircle(M1caColors.SkyBlue, 3.2.dp.toPx(), Offset(size.width, size.height * pts.last()))
             }
         }
 
         Spacer(Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("$paramsStripped URL trackers stripped", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily))
+            Text("$paramsStripped params stripped", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily))
             Text("Ephemeral • Zero trace", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextSecondary))
         }
     }
@@ -916,7 +931,7 @@ fun GlassBottomSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.62f))
+                .background(Color(0x55071226))
                 .clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss),
             contentAlignment = Alignment.BottomCenter
         ) {
@@ -924,11 +939,12 @@ fun GlassBottomSheet(
             SmokedGlassBox(
                 modifier = modifier
                     .fillMaxWidth()
+                    .heightIn(max = 600.dp)
+                    .imePadding()
                     .clickable(remember { MutableInteractionSource() }, null, onClick = {}),
                 shape = shape,
                 surfaceColor = M1caColors.SmokeGlassStrong,
-                borderColor = M1caColors.GlassBorderStrong,
-                useBackdropBlur = true,
+                borderColor = Color.White,
                 shadowElevation = 24.dp
             ) {
                 Column(
@@ -950,12 +966,17 @@ fun GlassBottomSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(title, style = MaterialTheme.typography.titleLarge)
+                        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         IconsaxIcon(IconsaxGlyph.CLOSE, 20.dp, M1caColors.TextSecondary, Modifier.clickable(onClick = onDismiss))
                     }
-                    Spacer(Modifier.height(14.dp))
-                    content()
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(12.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        content = content
+                    )
+                    Spacer(Modifier.height(8.dp))
                 }
             }
         }
@@ -973,27 +994,35 @@ fun GlassModal(
     Dialog(onDismissRequest = onDismiss) {
         val shape = RoundedCornerShape(M1caRadius.lg)
         SmokedGlassBox(
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .imePadding(),
             shape = shape,
             surfaceColor = M1caColors.SmokeGlassStrong,
-            borderColor = M1caColors.GlassBorderStrong,
-            useBackdropBlur = true,
+            borderColor = Color.White,
             shadowElevation = 24.dp
         ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(M1caSpacing.xl)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(M1caSpacing.xl)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(title, style = MaterialTheme.typography.titleLarge)
+                    Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.width(8.dp))
                     IconsaxIcon(IconsaxGlyph.CLOSE, 19.dp, M1caColors.TextSecondary, Modifier.clickable(onClick = onDismiss))
                 }
                 if (!subtitle.isNullOrBlank()) {
                     Spacer(Modifier.height(6.dp))
                     Text(subtitle, style = MaterialTheme.typography.bodyMedium)
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
                 content()
             }
         }

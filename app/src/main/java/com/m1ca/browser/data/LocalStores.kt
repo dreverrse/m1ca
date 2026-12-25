@@ -28,6 +28,7 @@ enum class VibeMode(val label: String, val tagline: String) {
 data class Bookmark(
     val title: String,
     val url: String,
+    val pinnedToHome: Boolean = false,
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -77,15 +78,36 @@ class BookmarkStore(private val storageFile: File) {
     fun isBookmarked(url: String): Boolean = getAll().any { it.url == url.trim() }
 
     @Synchronized
-    fun add(title: String, url: String): Boolean {
-        val cleanUrl = url.trim()
-        if (cleanUrl.isEmpty() || cleanUrl.startsWith("m1ca://") || cleanUrl == "about:blank") return false
-        val cleanTitle = title.trim().ifEmpty { cleanUrl }
+    fun add(title: String, url: String, pinnedToHome: Boolean = false): Boolean {
+        return upsert(oldUrl = null, title = title, rawUrl = url, pinnedToHome = pinnedToHome)
+    }
+
+    @Synchronized
+    fun upsert(oldUrl: String?, title: String, rawUrl: String, pinnedToHome: Boolean): Boolean {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("m1ca://") || trimmed == "about:blank") return false
+        val cleanUrl = if (trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)) {
+            trimmed
+        } else {
+            "https://$trimmed"
+        }
+        val cleanTitle = title.trim().ifEmpty { cleanUrl.removePrefix("https://").removePrefix("http://").substringBefore("/") }
         val current = getAll().toMutableList()
+        if (!oldUrl.isNullOrBlank()) {
+            current.removeAll { it.url == oldUrl.trim() }
+        }
         current.removeAll { it.url == cleanUrl }
-        current.add(0, Bookmark(title = cleanTitle, url = cleanUrl))
+        current.add(0, Bookmark(title = cleanTitle, url = cleanUrl, pinnedToHome = pinnedToHome))
         save(current)
         return true
+    }
+
+    @Synchronized
+    fun togglePin(url: String) {
+        val current = getAll().map {
+            if (it.url == url.trim()) it.copy(pinnedToHome = !it.pinnedToHome) else it
+        }
+        save(current)
     }
 
     @Synchronized
@@ -121,6 +143,7 @@ class BookmarkStore(private val storageFile: File) {
                 arr.put(JSONObject().apply {
                     put("title", it.title)
                     put("url", it.url)
+                    put("pinnedToHome", it.pinnedToHome)
                     put("createdAt", it.createdAt)
                 })
             }
@@ -134,7 +157,16 @@ class BookmarkStore(private val storageFile: File) {
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
                     val url = o.optString("url", "").trim()
-                    if (url.isNotEmpty()) add(Bookmark(o.optString("title", url).ifBlank { url }, url, o.optLong("createdAt", 0L)))
+                    if (url.isNotEmpty()) {
+                        add(
+                            Bookmark(
+                                title = o.optString("title", url).ifBlank { url },
+                                url = url,
+                                pinnedToHome = o.optBoolean("pinnedToHome", false),
+                                createdAt = o.optLong("createdAt", 0L)
+                            )
+                        )
+                    }
                 }
             }
         }

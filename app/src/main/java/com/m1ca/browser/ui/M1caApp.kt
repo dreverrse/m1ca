@@ -3,7 +3,6 @@ package com.m1ca.browser.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.os.Build
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -24,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
@@ -36,7 +36,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,6 +79,9 @@ import com.m1ca.browser.ui.screens.TabManagerScreen
 import com.m1ca.browser.ui.screens.TransparentSearchOverlay
 import com.m1ca.browser.ui.screens.WebsitePermissionsScreen
 import com.m1ca.browser.ui.screens.WelcomeScreen
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.haze
 
 @Composable
 fun M1caApp(
@@ -89,6 +91,8 @@ fun M1caApp(
 ) {
     M1caTheme {
         val context = LocalContext.current
+        val hazeState = remember { HazeState() }
+
         var currentScreen by remember {
             mutableStateOf(
                 if (!initialExternalUrl.isNullOrBlank()) M1caScreen.BROWSER_VIEW else M1caScreen.SPLASH
@@ -109,29 +113,23 @@ fun M1caApp(
 
         fun goBackOrExit() {
             if (controller.fullscreenVideoView != null) {
-                controller.exitFullscreenVideo()
-                return
+                controller.exitFullscreenVideo(); return
             }
             if (controller.isSearchOverlayOpen) {
-                controller.isSearchOverlayOpen = false
-                return
+                controller.isSearchOverlayOpen = false; return
             }
             if (controller.contextMenuTarget != null) {
-                controller.contextMenuTarget = null
-                return
+                controller.contextMenuTarget = null; return
             }
             if (controller.pendingExternalUri != null) {
-                controller.pendingExternalUri = null
-                return
+                controller.pendingExternalUri = null; return
             }
             if (currentScreen == M1caScreen.BROWSER_VIEW) {
                 if (controller.zapModeActive) {
-                    controller.disableZapMode()
-                    return
+                    controller.disableZapMode(); return
                 }
                 if (controller.isFindBarVisible) {
-                    controller.closeFindInPage()
-                    return
+                    controller.closeFindInPage(); return
                 }
                 if (controller.goBack()) return
             }
@@ -151,35 +149,22 @@ fun M1caApp(
 
         BackHandler(enabled = true) { goBackOrExit() }
 
-        // Fullscreen HTML5 Video Mode takes over cleanly edge-to-edge (YouTube / web video players)
+        // Fullscreen HTML5 Video Mode
         val videoView = controller.fullscreenVideoView
         if (videoView != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black)
-            ) {
+            Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
                         android.widget.FrameLayout(ctx).apply {
-                            layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT
-                            )
+                            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                         }
                     },
                     update = { host ->
                         if (host.childCount != 1 || host.getChildAt(0) !== videoView) {
                             host.removeAllViews()
                             (videoView.parent as? ViewGroup)?.removeView(videoView)
-                            host.addView(
-                                videoView,
-                                ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                            )
+                            host.addView(videoView, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                         }
                     }
                 )
@@ -187,25 +172,31 @@ fun M1caApp(
             return@M1caTheme
         }
 
-        val blurUnderlying = controller.isSearchOverlayOpen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(M1caColors.Canvas)
+                .background(M1caColors.StudioBackdropBrush)
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .imePadding()
         ) {
-            // Main Screen Layer (softly blurred underneath when Transparent Search Overlay opens!)
+            // Haze source layer — every composable inside here is LIVE-BLURRED behind FloatingNavigation & TransparentSearchOverlay!
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (blurUnderlying) Modifier.blur(16.dp) else Modifier)
+                    .haze(
+                        state = hazeState,
+                        style = HazeStyle(
+                            tint = Color(0x88FFFFFF),
+                            blurRadius = 26.dp,
+                            noiseFactor = 0.06f
+                        )
+                    )
             ) {
                 AnimatedContent(
                     targetState = currentScreen,
                     transitionSpec = {
-                        (fadeIn(tween(170)) + slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it / 28 })
+                        (fadeIn(tween(170)) + slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it / 32 })
                             .togetherWith(fadeOut(tween(120)))
                     },
                     label = "m1caScreen",
@@ -263,33 +254,35 @@ fun M1caApp(
                         M1caScreen.SETTINGS -> SettingsScreen(controller, ::navigateTo)
                     }
                 }
-
-                // 120fps Floating Smoked-Glass Capsule Navigation (auto-hides cleanly in Browser Immersive Mode!)
-                val showNav = currentScreen.showFloatingNav &&
-                    !(currentScreen == M1caScreen.BROWSER_VIEW && controller.immersiveMode)
-                AnimatedVisibility(
-                    visible = showNav,
-                    enter = fadeIn(tween(150)) + slideInVertically(spring(0.84f, Spring.StiffnessMediumLow)) { it },
-                    exit = fadeOut(tween(120)) + slideOutVertically { it },
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                ) {
-                    FloatingNavigation(
-                        activeTab = currentScreen.navTab ?: M1caNavTab.HOME,
-                        onSelect = { tab ->
-                            val dest = when (tab) {
-                                M1caNavTab.HOME -> M1caScreen.HOME
-                                M1caNavTab.EXPLORE -> M1caScreen.BROWSER_VIEW
-                                M1caNavTab.AGENT -> M1caScreen.AI_CHAT
-                                M1caNavTab.LIBRARY -> M1caScreen.BOOKMARKS
-                                M1caNavTab.SETTINGS -> M1caScreen.SETTINGS
-                            }
-                            navigateTo(dest)
-                        }
-                    )
-                }
             }
 
-            // Transparent Blurred Search Overlay (floats seamlessly over current Home or Browser View!)
+            // REAL iPhone-Grade Backdrop Blur Floating Navigation Dock!
+            val showNav = currentScreen.showFloatingNav &&
+                !controller.isSearchOverlayOpen &&
+                !(currentScreen == M1caScreen.BROWSER_VIEW && controller.immersiveMode)
+            AnimatedVisibility(
+                visible = showNav,
+                enter = fadeIn(tween(150)) + slideInVertically(spring(0.82f, Spring.StiffnessMediumLow)) { it },
+                exit = fadeOut(tween(120)) + slideOutVertically { it },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
+                FloatingNavigation(
+                    activeTab = currentScreen.navTab ?: M1caNavTab.HOME,
+                    onSelect = { tab ->
+                        val dest = when (tab) {
+                            M1caNavTab.HOME -> M1caScreen.HOME
+                            M1caNavTab.EXPLORE -> M1caScreen.BROWSER_VIEW
+                            M1caNavTab.AGENT -> M1caScreen.AI_CHAT
+                            M1caNavTab.LIBRARY -> M1caScreen.BOOKMARKS
+                            M1caNavTab.SETTINGS -> M1caScreen.SETTINGS
+                        }
+                        navigateTo(dest)
+                    },
+                    hazeState = hazeState
+                )
+            }
+
+            // REAL iPhone Backdrop-Blurred Transparent Search Overlay!
             AnimatedVisibility(
                 visible = controller.isSearchOverlayOpen,
                 enter = fadeIn(tween(170)) + slideInVertically(spring(0.84f, Spring.StiffnessMedium)) { -it / 16 },
@@ -298,6 +291,7 @@ fun M1caApp(
             ) {
                 TransparentSearchOverlay(
                     controller = controller,
+                    hazeState = hazeState,
                     onOpenUrl = ::openUrl,
                     onAskAi = { prompt ->
                         controller.sendAiChat(prompt)
@@ -343,7 +337,7 @@ fun M1caApp(
                 }
             }
 
-            // Smart External App Confirmation Modal (mailto:, tel:, WhatsApp, etc.)
+            // Smart External App Confirmation Modal
             val extUri = controller.pendingExternalUri
             if (extUri != null) {
                 GlassModal(
@@ -353,7 +347,7 @@ fun M1caApp(
                 ) {
                     Text(
                         text = extUri,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.SkyBlueSoft),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.SkyBlue),
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )

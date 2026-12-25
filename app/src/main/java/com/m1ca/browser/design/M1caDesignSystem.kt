@@ -1,6 +1,5 @@
 package com.m1ca.browser.design
 
-import android.os.Build
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -16,13 +15,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -42,40 +40,64 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.m1ca.browser.R
 
+/**
+ * m1ca Blue & White Liquid Glass Design System — matched directly to the m1ca logo:
+ * - Luminous sky-blue to pure ice-white studio gradient canvas
+ * - Milky frosted white glass cards with crisp specular borders & soft blue ambient shadows
+ * - Deep Midnight Navy (#071226) ink & Electric m1ca Blue (#2563EB) interactive accents
+ */
 object M1caColors {
-    val Canvas = Color(0xFF111214)
-    val CanvasDeep = Color(0xFF0B0C0E)
-    val ElevatedSurface = Color(0xFF181A1E)
+    // Luminous blue-white canvas matching the m1ca logo backdrop
+    val Canvas = Color(0xFFF1F7FF)
+    val CanvasTopSky = Color(0xFFD6E8FF)
+    val CanvasDeep = Color(0xFFE4EFFD)
+    val ElevatedSurface = Color(0xFFFFFFFF)
 
-    val SmokeGlass = Color(0xD41E2025)
-    val SmokeGlassStrong = Color(0xEB191B20)
-    val SmokeGlassSubtle = Color(0xA617191D)
-    val CapsuleGlass = Color(0xE8181A1F)
+    // Translucent frosted white glass surfaces
+    val SmokeGlass = Color(0xCCFFFFFF)
+    val SmokeGlassStrong = Color(0xEBFFFFFF)
+    val SmokeGlassSubtle = Color(0x99FFFFFF)
+    val CapsuleGlass = Color(0xB8FFFFFF)
 
-    val GlassBorder = Color(0x22FFFFFF)
-    val GlassBorderStrong = Color(0x36FFFFFF)
-    val GlassBorderSubtle = Color(0x13FFFFFF)
-    val SpecularHighlight = Color(0x16FFFFFF)
+    // Subtle frosted rim borders
+    val GlassBorder = Color(0x242563EB)
+    val GlassBorderStrong = Color(0x4D2563EB)
+    val GlassBorderSubtle = Color(0x162563EB)
+    val SpecularHighlight = Color(0xE0FFFFFF)
 
-    val PureWhite = Color(0xFFFFFFFF)
-    val OnWhite = Color(0xFF0C0D0F)
-    val WhiteGlassFill = Color(0x1AFFFFFF)
+    // Primary interactive buttons & active pills (Vibrant m1ca Blue + crisp White text)
+    val PureWhite = Color(0xFF2563EB)          // Primary active fill (m1ca Blue)
+    val OnWhite = Color(0xFFFFFFFF)            // Crisp Pure White on m1ca Blue
+    val PureSurfaceWhite = Color(0xFFFFFFFF)
+    val WhiteGlassFill = Color(0x162563EB)
 
-    // Matching the new m1ca stepped-M logo sky-blue palette
-    val SkyBlue = Color(0xFF5BA8FF)
-    val SkyBlueSoft = Color(0xFF8CC5FF)
-    val SkyBlueFill = Color(0x245BA8FF)
-    val SkyBlueBorder = Color(0x525BA8FF)
+    // Sky & Azure Accents (directly sampled from m1ca logo)
+    val SkyBlue = Color(0xFF2563EB)
+    val SkyBlueSoft = Color(0xFF1D4ED8)
+    val SkyBlueLight = Color(0xFF60A5FA)
+    val SkyBlueFill = Color(0x1A2563EB)
+    val SkyBlueBorder = Color(0x4A2563EB)
 
-    val Emerald = Color(0xFF22C55E)
-    val EmeraldFill = Color(0x2022C55E)
-    val Amber = Color(0xFFF59E0B)
-    val Danger = Color(0xFFF87171)
-    val DangerFill = Color(0x22F87171)
+    // High-contrast semantic status colors on light glass
+    val Emerald = Color(0xFF059669)
+    val EmeraldFill = Color(0x1C059669)
+    val Amber = Color(0xFFD97706)
+    val Danger = Color(0xFFDC2626)
+    val DangerFill = Color(0x18DC2626)
 
-    val TextPrimary = Color(0xFFF5F6F8)
-    val TextSecondary = Color(0xFFA0A6B2)
-    val TextMuted = Color(0xFF696F7A)
+    // Midnight Navy Ink (exact color of the stepped M in m1ca logo)
+    val TextPrimary = Color(0xFF071226)
+    val TextSecondary = Color(0xFF475B78)
+    val TextMuted = Color(0xFF7B8FA8)
+
+    val StudioBackdropBrush = Brush.verticalGradient(
+        colors = listOf(
+            Color(0xFFD4E7FF),
+            Color(0xFFEAF3FF),
+            Color(0xFFF7FAFF),
+            Color(0xFFFFFFFF)
+        )
+    )
 }
 
 object M1caSpacing {
@@ -85,7 +107,7 @@ object M1caSpacing {
     val lg = 16.dp
     val xl = 20.dp
     val xxl = 28.dp
-    val FloatingNavClearance = 96.dp
+    val FloatingNavClearance = 104.dp
 }
 
 object M1caRadius {
@@ -96,72 +118,27 @@ object M1caRadius {
     val capsule = 999.dp
 }
 
-/**
- * Custom Gen-Z Typography Families:
- * - Plus Jakarta Sans (clean geometric UI)
- * - JetBrains Mono (URL bar, telemetry, X-Ray)
- * - Lora (editorial Reader Mode serif)
- */
 @OptIn(ExperimentalTextApi::class)
 val PlusJakartaFontFamily: FontFamily = FontFamily(
-    Font(
-        resId = R.font.plus_jakarta_sans,
-        weight = FontWeight.Normal,
-        variationSettings = FontVariation.Settings(FontVariation.weight(400))
-    ),
-    Font(
-        resId = R.font.plus_jakarta_sans,
-        weight = FontWeight.Medium,
-        variationSettings = FontVariation.Settings(FontVariation.weight(500))
-    ),
-    Font(
-        resId = R.font.plus_jakarta_sans,
-        weight = FontWeight.SemiBold,
-        variationSettings = FontVariation.Settings(FontVariation.weight(600))
-    ),
-    Font(
-        resId = R.font.plus_jakarta_sans,
-        weight = FontWeight.Bold,
-        variationSettings = FontVariation.Settings(FontVariation.weight(700))
-    )
+    Font(R.font.plus_jakarta_sans, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.plus_jakarta_sans, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.plus_jakarta_sans, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700)))
 )
 
 @OptIn(ExperimentalTextApi::class)
 val JetBrainsMonoFamily: FontFamily = FontFamily(
-    Font(
-        resId = R.font.jetbrains_mono,
-        weight = FontWeight.Normal,
-        variationSettings = FontVariation.Settings(FontVariation.weight(400))
-    ),
-    Font(
-        resId = R.font.jetbrains_mono,
-        weight = FontWeight.Medium,
-        variationSettings = FontVariation.Settings(FontVariation.weight(500))
-    ),
-    Font(
-        resId = R.font.jetbrains_mono,
-        weight = FontWeight.SemiBold,
-        variationSettings = FontVariation.Settings(FontVariation.weight(600))
-    )
+    Font(R.font.jetbrains_mono, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.jetbrains_mono, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.jetbrains_mono, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600)))
 )
 
 @OptIn(ExperimentalTextApi::class)
 val LoraSerifFamily: FontFamily = FontFamily(
-    Font(
-        resId = R.font.lora_regular,
-        weight = FontWeight.Normal,
-        variationSettings = FontVariation.Settings(FontVariation.weight(400))
-    ),
-    Font(
-        resId = R.font.lora_regular,
-        weight = FontWeight.SemiBold,
-        variationSettings = FontVariation.Settings(FontVariation.weight(600))
-    )
+    Font(R.font.lora_regular, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.lora_regular, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600)))
 )
 
-/**
- * GPU-accelerated spring micro-scale press modifier for tactile 120fps interactions.
- */
 fun Modifier.springClickable(
     enabled: Boolean = true,
     pressedScale: Float = 0.965f,
@@ -171,29 +148,16 @@ fun Modifier.springClickable(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
         label = "springPressScale"
     )
     this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
-        .clickable(
-            interactionSource = interaction,
-            indication = null,
-            enabled = enabled,
-            onClick = onClick
-        )
+        .graphicsLayer { scaleX = scale; scaleY = scale }
+        .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
 }
 
 /**
- * Balanced smoked-glass surface optimized for 60–120fps:
- * - Static floating chrome enables hardware backdrop blur on Android 12+ with frosted fallback on API 26–30.
- * - Scrolling list items default to zero-blur translucent glass for locked 120fps scrolling.
+ * Luminous Blue-White Frosted Glass Box with soft blue ambient shadow and crisp white top sheen.
  */
 @Composable
 fun SmokedGlassBox(
@@ -201,32 +165,29 @@ fun SmokedGlassBox(
     shape: Shape = RoundedCornerShape(M1caRadius.md),
     surfaceColor: Color = M1caColors.SmokeGlass,
     borderColor: Color = M1caColors.GlassBorder,
-    shadowElevation: Dp = 10.dp,
+    shadowElevation: Dp = 8.dp,
     useBackdropBlur: Boolean = false,
     blurRadius: Dp = 18.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val rimBrush = remember {
-        Brush.verticalGradient(colors = listOf(M1caColors.SpecularHighlight, Color.Transparent))
+    val sheenBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(Color(0x99FFFFFF), Color(0x00FFFFFF))
+        )
     }
     Box(
         modifier = modifier
             .shadow(
                 elevation = shadowElevation,
                 shape = shape,
-                ambientColor = Color.Black.copy(alpha = 0.65f),
-                spotColor = Color.Black.copy(alpha = 0.75f)
+                ambientColor = Color(0x332563EB),
+                spotColor = Color(0x291E40AF)
             )
             .clip(shape)
             .background(surfaceColor)
             .border(1.dp, borderColor, shape)
     ) {
-        val backdropModifier = if (useBackdropBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Modifier.matchParentSize().blur(blurRadius).background(rimBrush)
-        } else {
-            Modifier.matchParentSize().background(rimBrush)
-        }
-        Box(modifier = backdropModifier)
+        Box(modifier = Modifier.matchParentSize().background(sheenBrush))
         content()
     }
 }
@@ -244,17 +205,17 @@ fun M1caLogoBadge(
         contentScale = ContentScale.Crop,
         modifier = modifier
             .size(size)
-            .shadow(10.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+            .shadow(10.dp, shape, ambientColor = Color(0x442563EB), spotColor = Color(0x331D4ED8))
             .clip(shape)
-            .border(1.dp, M1caColors.GlassBorderStrong, shape)
+            .border(1.dp, Color.White.copy(alpha = 0.85f), shape)
     )
 }
 
-private val M1caColorScheme = darkColorScheme(
-    primary = M1caColors.PureWhite,
-    onPrimary = M1caColors.OnWhite,
-    secondary = M1caColors.SkyBlue,
-    onSecondary = M1caColors.OnWhite,
+private val M1caColorScheme = lightColorScheme(
+    primary = M1caColors.SkyBlue,
+    onPrimary = Color.White,
+    secondary = M1caColors.SkyBlueLight,
+    onSecondary = M1caColors.TextPrimary,
     background = M1caColors.Canvas,
     onBackground = M1caColors.TextPrimary,
     surface = M1caColors.ElevatedSurface,
@@ -263,38 +224,38 @@ private val M1caColorScheme = darkColorScheme(
     onSurfaceVariant = M1caColors.TextSecondary,
     outline = M1caColors.GlassBorder,
     error = M1caColors.Danger,
-    onError = M1caColors.OnWhite
+    onError = Color.White
 )
 
 val M1caTypography = Typography(
     displaySmall = TextStyle(
         fontFamily = PlusJakartaFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 28.sp,
-        lineHeight = 34.sp,
-        letterSpacing = (-0.7).sp,
+        fontWeight = FontWeight.Bold,
+        fontSize = 27.sp,
+        lineHeight = 33.sp,
+        letterSpacing = (-0.6).sp,
         color = M1caColors.TextPrimary
     ),
     headlineMedium = TextStyle(
         fontFamily = PlusJakartaFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 21.sp,
-        lineHeight = 27.sp,
-        letterSpacing = (-0.4).sp,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+        letterSpacing = (-0.35).sp,
         color = M1caColors.TextPrimary
     ),
     titleLarge = TextStyle(
         fontFamily = PlusJakartaFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 17.sp,
-        lineHeight = 23.sp,
+        lineHeight = 22.sp,
         letterSpacing = (-0.25).sp,
         color = M1caColors.TextPrimary
     ),
     titleMedium = TextStyle(
         fontFamily = PlusJakartaFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 15.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.5.sp,
         lineHeight = 20.sp,
         letterSpacing = (-0.15).sp,
         color = M1caColors.TextPrimary
@@ -302,15 +263,15 @@ val M1caTypography = Typography(
     bodyLarge = TextStyle(
         fontFamily = PlusJakartaFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp,
+        fontSize = 14.5.sp,
+        lineHeight = 21.sp,
         color = M1caColors.TextPrimary
     ),
     bodyMedium = TextStyle(
         fontFamily = PlusJakartaFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
-        lineHeight = 19.sp,
+        lineHeight = 18.5.sp,
         color = M1caColors.TextSecondary
     ),
     labelLarge = TextStyle(
@@ -332,7 +293,7 @@ val M1caTypography = Typography(
         fontWeight = FontWeight.Medium,
         fontSize = 10.5.sp,
         lineHeight = 13.sp,
-        letterSpacing = 0.25.sp,
+        letterSpacing = 0.2.sp,
         color = M1caColors.TextMuted
     )
 )

@@ -54,9 +54,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.m1ca.browser.browser.M1caBrowserController
+import com.m1ca.browser.data.Bookmark
 import com.m1ca.browser.data.LiveFeedsEngine
 import com.m1ca.browser.data.TabSpace
 import com.m1ca.browser.data.VibeMode
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.hazeChild
 import com.m1ca.browser.design.DuckDuckGoLogoBadge
 import com.m1ca.browser.design.GitHubLogoBadge
 import com.m1ca.browser.design.GoogleLogoBadge
@@ -110,11 +114,13 @@ fun HomeScreen(
     var showCityModal by remember { mutableStateOf(false) }
     var showVibeModal by remember { mutableStateOf(false) }
     var showBurnModal by remember { mutableStateOf(false) }
+    var showAddBookmarkModal by remember { mutableStateOf(false) }
+    val pinnedBookmarks = controller.bookmarks.filter { it.pinnedToHome }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.Canvas)
+            .background(M1caColors.StudioBackdropBrush)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = M1caSpacing.lg)
     ) {
@@ -231,12 +237,81 @@ fun HomeScreen(
                 controller.refreshPageSnapshot()
                 onNavigate(M1caScreen.PAGE_XRAY)
             }
-            ShortcutLogoTile("Cards", Modifier.weight(1f), { ToolIconBadge(IconsaxGlyph.NOTE_FAVORITE, M1caColors.PureWhite, M1caColors.WhiteGlassFill) }) {
+            ShortcutLogoTile("Cards", Modifier.weight(1f), { ToolIconBadge(IconsaxGlyph.NOTE_FAVORITE, M1caColors.SkyBlue, M1caColors.SkyBlueFill) }) {
                 onNavigate(M1caScreen.KNOWLEDGE_CARDS)
             }
         }
 
         Spacer(Modifier.height(18.dp))
+
+        // Custom Pinned Bookmarks Strip (User-customizable Home Shortcuts!)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "MY BOOKMARKS",
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GlassCapsule(
+                    selected = true,
+                    onClick = { showAddBookmarkModal = true },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconsaxIcon(IconsaxGlyph.ADD, 12.dp, M1caColors.OnWhite)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Custom", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.OnWhite))
+                    }
+                }
+                Text(
+                    "Manage",
+                    style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.SkyBlue),
+                    modifier = Modifier.clickable { onNavigate(M1caScreen.BOOKMARKS) }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        if (pinnedBookmarks.isEmpty()) {
+            GlassCard(
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                onClick = { showAddBookmarkModal = true }
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconsaxIcon(IconsaxGlyph.BOOKMARK, 16.dp, M1caColors.SkyBlue)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "Tap + Custom to pin your favorite websites here",
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                pinnedBookmarks.forEach { bm ->
+                    CustomPinnedBookmarkTile(bookmark = bm) { onOpenUrl(bm.url) }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
 
         // Sleek Single-Line Live Shield + Data Saved Bar
         GlassCard(
@@ -249,18 +324,24 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     IconsaxIcon(IconsaxGlyph.SHIELD_TICK, 17.dp, M1caColors.Emerald)
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = "${controller.sessionAdsBlocked} blocked • $mbSaved saved",
-                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMonoFamily)
+                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMonoFamily),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                Spacer(Modifier.width(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Shield", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlueSoft))
+                    Text("Shield", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlue))
                     Spacer(Modifier.width(4.dp))
-                    IconsaxIcon(IconsaxGlyph.ARROW_RIGHT, 12.dp, M1caColors.SkyBlueSoft)
+                    IconsaxIcon(IconsaxGlyph.ARROW_RIGHT, 12.dp, M1caColors.SkyBlue)
                 }
             }
         }
@@ -273,10 +354,18 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     IconsaxIcon(IconsaxGlyph.MAGIC_STAR, 15.dp, M1caColors.SkyBlue)
                     Spacer(Modifier.width(6.dp))
-                    Text("AI Pulse — Today in AI", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "AI Pulse — Today in AI",
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 Row(
                     modifier = Modifier
@@ -334,24 +423,25 @@ fun HomeScreen(
             }
         }
 
-        // Local Bookmarks Quick List
-        if (controller.bookmarks.isNotEmpty()) {
+        // Local Bookmarks Quick List (non-pinned or recent)
+        val unpinnedBookmarks = controller.bookmarks.filterNot { it.pinnedToHome }
+        if (unpinnedBookmarks.isNotEmpty()) {
             Spacer(Modifier.height(20.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("PINNED BOOKMARKS", style = MaterialTheme.typography.labelSmall)
+                Text("SAVED BOOKMARKS", style = MaterialTheme.typography.labelSmall)
                 Text(
-                    "Manage",
-                    style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.SkyBlueSoft),
+                    "See All",
+                    style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.SkyBlue),
                     modifier = Modifier.clickable { onNavigate(M1caScreen.BOOKMARKS) }
                 )
             }
             Spacer(Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                controller.bookmarks.take(4).forEach { bm ->
+                unpinnedBookmarks.take(4).forEach { bm ->
                     GlassCard(contentPadding = PaddingValues(13.dp), onClick = { onOpenUrl(bm.url) }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconsaxIcon(IconsaxGlyph.BOOKMARK, 16.dp, M1caColors.SkyBlue)
@@ -367,6 +457,19 @@ fun HomeScreen(
         }
 
         Spacer(Modifier.height(M1caSpacing.FloatingNavClearance))
+    }
+
+    if (showAddBookmarkModal) {
+        CustomBookmarkModal(
+            editing = null,
+            defaultPinned = true,
+            onDismiss = { showAddBookmarkModal = false },
+            onSave = { title, url, pinned ->
+                if (controller.saveCustomBookmark(null, title, url, pinned)) {
+                    showAddBookmarkModal = false
+                }
+            }
+        )
     }
 
     if (showCityModal) {
@@ -466,6 +569,51 @@ private fun ShortcutLogoTile(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary),
                 maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun CustomPinnedBookmarkTile(
+    bookmark: Bookmark,
+    onClick: () -> Unit
+) {
+    val initial = bookmark.title.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "M"
+    GlassCard(
+        modifier = Modifier.width(82.dp),
+        cornerRadius = 16.dp,
+        contentPadding = PaddingValues(vertical = 11.dp, horizontal = 6.dp),
+        onClick = onClick
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(M1caColors.SkyBlueFill)
+                    .border(1.dp, M1caColors.SkyBlueBorder, RoundedCornerShape(11.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = initial,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        color = M1caColors.SkyBlue,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = bookmark.title,
+                style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary),
+                maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -473,12 +621,13 @@ private fun ShortcutLogoTile(
 }
 
 /**
- * Transparent Blurred Search Overlay — floats smoothly right over Home or Browser View!
+ * Transparent Blurred Search Overlay — floats with REAL iPhone backdrop blur over Home or Browser View!
  * Features Paste & Go clipboard detection, Google + Private search engine capsules, and instant suggestions.
  */
 @Composable
 fun TransparentSearchOverlay(
     controller: M1caBrowserController,
+    hazeState: HazeState,
     onOpenUrl: (String) -> Unit,
     onAskAi: (String) -> Unit,
     onDismiss: () -> Unit
@@ -507,11 +656,19 @@ fun TransparentSearchOverlay(
         else controller.ephemeralHistory.filter { it.title.contains(query, true) || it.url.contains(query, true) }.take(3)
     }
 
-    // Truly translucent dark scrim so the softly blurred page underneath remains visible!
+    // Real iPhone-grade translucent frosted blue-white backdrop blur over live content!
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0x8A0A0B0E))
+            .hazeChild(
+                state = hazeState,
+                style = HazeStyle(
+                    tint = Color(0x9CEBF4FF),
+                    blurRadius = 28.dp,
+                    noiseFactor = 0.06f
+                )
+            )
+            .background(Color(0x55EBF4FF))
             .clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss)
     ) {
         Column(
@@ -623,11 +780,11 @@ fun TransparentSearchOverlay(
                             }
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconsaxIcon(IconsaxGlyph.SEARCH, 17.dp, M1caColors.PureWhite)
+                                IconsaxIcon(IconsaxGlyph.SEARCH, 17.dp, M1caColors.SkyBlue)
                                 Spacer(Modifier.width(10.dp))
-                                Column {
-                                    Text("Go / Search \"${query.trim()}\"", style = MaterialTheme.typography.titleMedium)
-                                    Text("via ${selectedEngine.displayName} • Rust Shield ON", style = MaterialTheme.typography.labelSmall)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Go / Search \"${query.trim()}\"", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("via ${selectedEngine.displayName} • Rust Shield ON", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -643,9 +800,9 @@ fun TransparentSearchOverlay(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconsaxIcon(IconsaxGlyph.MAGIC_STAR, 17.dp, M1caColors.SkyBlue)
                                 Spacer(Modifier.width(10.dp))
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text("Ask m1ca AI", style = MaterialTheme.typography.titleMedium)
-                                    Text("Analyze or research \"${query.trim()}\" privately", style = MaterialTheme.typography.labelSmall)
+                                    Text("Analyze or research \"${query.trim()}\" privately", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -665,7 +822,7 @@ fun TransparentSearchOverlay(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconsaxIcon(IconsaxGlyph.BOOKMARK, 16.dp, M1caColors.SkyBlue)
                                 Spacer(Modifier.width(10.dp))
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(bm.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(bm.url, style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
@@ -687,7 +844,7 @@ fun TransparentSearchOverlay(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconsaxIcon(IconsaxGlyph.CLOCK, 16.dp, M1caColors.TextSecondary)
                                 Spacer(Modifier.width(10.dp))
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(h.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(h.url, style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
@@ -717,7 +874,7 @@ fun BrowserViewScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.Canvas)
+            .background(M1caColors.StudioBackdropBrush)
     ) {
         Column(
             modifier = Modifier
@@ -758,11 +915,15 @@ fun BrowserViewScreen(
                 ) {
                     Text(
                         "Element Zapper active — tap any ad or modal on page",
-                        style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlueSoft)
+                        style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlueSoft),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         "Done",
-                        style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.PureWhite, fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlue, fontWeight = FontWeight.Bold),
                         modifier = Modifier.clickable { controller.disableZapMode() }
                     )
                 }
@@ -772,8 +933,8 @@ fun BrowserViewScreen(
                 LinearProgressIndicator(
                     progress = { tab.progress / 100f },
                     modifier = Modifier.fillMaxWidth().height(2.dp),
-                    color = M1caColors.PureWhite,
-                    trackColor = M1caColors.Canvas
+                    color = M1caColors.SkyBlue,
+                    trackColor = M1caColors.CanvasDeep
                 )
             }
 
@@ -796,7 +957,7 @@ fun BrowserViewScreen(
                                 onValueChange = { controller.updateFindQuery(it) },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = M1caColors.TextPrimary),
-                                cursorBrush = SolidColor(M1caColors.PureWhite),
+                                cursorBrush = SolidColor(M1caColors.SkyBlue),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -824,7 +985,10 @@ fun BrowserViewScreen(
                         Spacer(Modifier.height(6.dp))
                         Text("Tap the bar above or open a destination below.", style = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.height(18.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             GlassCapsule(selected = true, onClick = { onOpenUrl("https://www.google.com") }) {
                                 Text("Google", style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.OnWhite))
                             }
@@ -998,20 +1162,29 @@ fun SplitViewScreen(
     var editingPane by remember { mutableStateOf<Int?>(null) }
     var paneUrlInput by remember { mutableStateOf("") }
 
-    Column(modifier = Modifier.fillMaxSize().background(M1caColors.Canvas)) {
+    Column(modifier = Modifier.fillMaxSize().background(M1caColors.StudioBackdropBrush)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(M1caColors.CanvasDeep)
+                .background(M1caColors.SmokeGlassStrong)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
                 IconsaxIcon(IconsaxGlyph.ARROW_LEFT, 19.dp, modifier = Modifier.clickable(onClick = onBackToExplore))
                 Spacer(Modifier.width(10.dp))
-                Text("Split-View Dual Browser", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Split-View",
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
+            Spacer(Modifier.width(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassCapsule(selected = false, onClick = { controller.swapSplitPanes() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)) {
                     Text("Swap", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary))
@@ -1106,7 +1279,13 @@ private fun ToolTile(label: String, glyph: Char, modifier: Modifier, onClick: ()
         Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             IconsaxIcon(glyph, 18.dp, M1caColors.TextPrimary)
             Spacer(Modifier.height(5.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary), maxLines = 1)
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1142,7 +1321,7 @@ fun TabManagerScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.Canvas)
+            .background(M1caColors.StudioBackdropBrush)
             .padding(horizontal = M1caSpacing.lg)
     ) {
         Spacer(Modifier.height(16.dp))
@@ -1154,10 +1333,11 @@ fun TabManagerScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text("Tab Spaces", style = MaterialTheme.typography.headlineMedium)
-                Text("${controller.tabs.size} isolated tab(s)", style = MaterialTheme.typography.bodyMedium)
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Tab Spaces", style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${controller.tabs.size} isolated tab(s)", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
             }
+            Spacer(Modifier.width(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassCapsule(selected = true, onClick = {
                     controller.createTab(space = selectedSpace ?: TabSpace.FOCUS, switchTo = true)
@@ -1176,7 +1356,12 @@ fun TabManagerScreen(
         }
 
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             GlassCapsule(selected = selectedSpace == null, onClick = { selectedSpace = null }) {
                 Text("All", style = MaterialTheme.typography.labelSmall.copy(color = if (selectedSpace == null) M1caColors.OnWhite else M1caColors.TextSecondary))
             }

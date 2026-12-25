@@ -598,6 +598,22 @@ class M1caBrowserController(
         reloadBookmarks()
     }
 
+    fun saveCustomBookmark(oldUrl: String?, title: String, url: String, pinnedToHome: Boolean): Boolean {
+        val ok = bookmarkStore.upsert(oldUrl = oldUrl, title = title, rawUrl = url, pinnedToHome = pinnedToHome)
+        if (ok) {
+            reloadBookmarks()
+            onToast(if (oldUrl == null) "Custom bookmark saved" else "Bookmark updated")
+        } else {
+            onToast("Enter a valid URL")
+        }
+        return ok
+    }
+
+    fun toggleBookmarkPin(url: String) {
+        bookmarkStore.togglePin(url)
+        reloadBookmarks()
+    }
+
     fun clearAllBookmarks() {
         bookmarkStore.clearAll()
         reloadBookmarks()
@@ -1111,12 +1127,12 @@ class M1caBrowserController(
         return """
             <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
             <style>
-              body{background:#111214;color:#F5F6F8;font-family:-apple-system,Roboto,sans-serif;padding:28px 18px;}
-              .card{max-width:420px;margin:24px auto;background:#1B1D21;border:1px solid rgba(255,255,255,0.16);border-radius:22px;padding:22px;}
-              .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(248,113,113,0.16);color:#F87171;font-size:11px;font-weight:700;margin-bottom:12px;}
-              h2{font-size:18px;margin:0 0 10px;} p{font-size:13px;color:#A0A5B0;line-height:1.55;}
-              .url{background:#0C0D0F;border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:10px;font-family:monospace;font-size:12px;color:#8CC5FF;word-break:break-all;margin:14px 0;}
-              a.btn{display:block;text-align:center;text-decoration:none;padding:13px;border-radius:999px;font-weight:600;font-size:13px;margin-top:10px;background:#FFFFFF;color:#0D0E10;}
+              body{background:linear-gradient(180deg,#D6E8FF,#F7FAFF);color:#071226;font-family:-apple-system,Roboto,sans-serif;padding:28px 18px;min-height:100vh;}
+              .card{max-width:420px;margin:24px auto;background:rgba(255,255,255,0.88);border:1px solid rgba(37,99,235,0.22);border-radius:22px;padding:22px;box-shadow:0 12px 32px rgba(37,99,235,0.12);}
+              .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(220,38,38,0.12);color:#DC2626;font-size:11px;font-weight:700;margin-bottom:12px;}
+              h2{font-size:18px;margin:0 0 10px;} p{font-size:13px;color:#475B78;line-height:1.55;}
+              .url{background:#E8F1FF;border:1px solid rgba(37,99,235,0.16);border-radius:10px;padding:10px;font-family:monospace;font-size:12px;color:#1D4ED8;word-break:break-all;margin:14px 0;}
+              a.btn{display:block;text-align:center;text-decoration:none;padding:13px;border-radius:999px;font-weight:600;font-size:13px;margin-top:10px;background:#2563EB;color:#FFFFFF;}
             </style></head><body>
               <div class="card">
                 <div class="pill">HTTPS-ONLY SHIELD</div>
@@ -1136,19 +1152,19 @@ class M1caBrowserController(
         val safeReason = reason.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         val retryHref = "m1ca-retry://" + failedUrl.removePrefix("https://").removePrefix("http://")
         val ddgTip = if (isDdg) {
-            "<p style=\"color:#8CC5FF;margin-top:8px;\">Catatan: DuckDuckGo sering diblokir oleh DNS operator/ISP di Indonesia. Kamu bisa mengaktifkan Private DNS (mis. <b>one.one.one.one</b> / <b>dns.quad9.net</b>) di Pengaturan Android, atau gunakan Google / Brave Search di bawah.</p>"
+            "<p style=\"color:#1D4ED8;margin-top:8px;\">Catatan: DuckDuckGo sering diblokir DNS operator/ISP di Indonesia. Aktifkan Private DNS (<b>one.one.one.one</b> / <b>dns.quad9.net</b>) di Pengaturan Android, atau gunakan Google / Brave Search di bawah.</p>"
         } else ""
         return """
             <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
             <style>
-              body{background:#111214;color:#F5F6F8;font-family:-apple-system,Roboto,sans-serif;padding:28px 18px;}
-              .card{max-width:420px;margin:28px auto;background:#1B1D21;border:1px solid rgba(255,255,255,0.16);border-radius:22px;padding:22px;}
-              .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(91,168,255,0.16);color:#8CC5FF;font-size:11px;font-weight:700;margin-bottom:12px;}
-              h2{font-size:18px;margin:0 0 8px;} p{font-size:13px;color:#A0A5B0;line-height:1.55;}
-              .url{background:#0C0D0F;border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:10px;font-family:monospace;font-size:12px;color:#A0A6B2;word-break:break-all;margin:12px 0;}
+              body{background:linear-gradient(180deg,#D6E8FF,#F7FAFF);color:#071226;font-family:-apple-system,Roboto,sans-serif;padding:28px 18px;min-height:100vh;}
+              .card{max-width:420px;margin:28px auto;background:rgba(255,255,255,0.9);border:1px solid rgba(37,99,235,0.22);border-radius:22px;padding:22px;box-shadow:0 12px 32px rgba(37,99,235,0.12);}
+              .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(37,99,235,0.12);color:#2563EB;font-size:11px;font-weight:700;margin-bottom:12px;}
+              h2{font-size:18px;margin:0 0 8px;} p{font-size:13px;color:#475B78;line-height:1.55;}
+              .url{background:#E8F1FF;border:1px solid rgba(37,99,235,0.16);border-radius:10px;padding:10px;font-family:monospace;font-size:12px;color:#1D4ED8;word-break:break-all;margin:12px 0;}
               a.btn{display:block;text-align:center;text-decoration:none;padding:12px;border-radius:999px;font-weight:600;font-size:13px;margin-top:10px;}
-              .primary{background:#FFFFFF;color:#0D0E10;}
-              .secondary{background:rgba(255,255,255,0.1);color:#F5F6F8;border:1px solid rgba(255,255,255,0.18);}
+              .primary{background:#2563EB;color:#FFFFFF;}
+              .secondary{background:#EBF3FF;color:#071226;border:1px solid rgba(37,99,235,0.2);}
             </style></head><body>
               <div class="card">
                 <div class="pill">CONNECTION NOTICE</div>

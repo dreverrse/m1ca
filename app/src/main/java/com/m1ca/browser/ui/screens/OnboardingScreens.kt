@@ -35,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -80,7 +79,7 @@ fun SplashScreen(onFinished: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.Canvas),
+            .background(M1caColors.StudioBackdropBrush),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -123,22 +122,22 @@ fun WelcomeScreen(onNext: () -> Unit, onSkip: () -> Unit) {
                 .height(270.dp),
             contentAlignment = Alignment.Center
         ) {
-            // Crisp upright ambient glass layers behind the floating smoked prompt card (zero tilt/rotation!)
+            // Crisp upright frosted blue-white glass layers behind the floating prompt card
             Box(
                 modifier = Modifier
-                    .offset(x = 46.dp, y = (-46).dp)
-                    .size(width = 140.dp, height = 96.dp)
+                    .offset(x = 44.dp, y = (-42).dp)
+                    .size(width = 140.dp, height = 94.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0x3825426B))
-                    .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(18.dp))
+                    .background(Color(0x383B82F6))
+                    .border(1.dp, Color(0x99FFFFFF), RoundedCornerShape(18.dp))
             )
             Box(
                 modifier = Modifier
-                    .offset(x = (-46).dp, y = 46.dp)
-                    .size(width = 140.dp, height = 96.dp)
+                    .offset(x = (-44).dp, y = 42.dp)
+                    .size(width = 140.dp, height = 94.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0x301E3A2E))
-                    .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(18.dp))
+                    .background(Color(0x3360A5FA))
+                    .border(1.dp, Color(0x99FFFFFF), RoundedCornerShape(18.dp))
             )
 
             // Center floating smoked-glass prompt card (matching reference)
@@ -221,9 +220,9 @@ fun BrowserOnboardingScreen(onNext: () -> Unit, onSkip: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FloatingTileChip("G", Color(0xFF1F242D), M1caColors.SkyBlue)
-                FloatingTileChip("AI", M1caColors.PureWhite, M1caColors.OnWhite)
-                FloatingTileChip("RS", Color(0xFF2B1F1B), Color(0xFFFB923C))
+                FloatingTileChip("G", Color.White, M1caColors.SkyBlue)
+                FloatingTileChip("AI", M1caColors.SkyBlue, Color.White)
+                FloatingTileChip("RS", M1caColors.TextPrimary, Color.White)
             }
             Spacer(Modifier.height(10.dp))
             SmokedGlassBox(
@@ -451,7 +450,7 @@ fun GetStartedScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.Canvas)
+            .background(M1caColors.StudioBackdropBrush)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = M1caSpacing.xl, vertical = M1caSpacing.xl)
     ) {
@@ -554,7 +553,7 @@ private fun OnboardingShell(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.Canvas)
+            .background(M1caColors.StudioBackdropBrush)
             .padding(horizontal = M1caSpacing.xl, vertical = M1caSpacing.lg),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
@@ -575,11 +574,13 @@ private fun OnboardingShell(
             }
         }
 
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
-            contentAlignment = Alignment.Center
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             visual()
         }

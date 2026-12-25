@@ -42,6 +42,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.m1ca.browser.browser.M1caBrowserController
+import com.m1ca.browser.data.Bookmark
 import com.m1ca.browser.design.IconsaxGlyph
 import com.m1ca.browser.design.IconsaxIcon
 import com.m1ca.browser.design.JetBrainsMonoFamily
@@ -53,7 +54,9 @@ import com.m1ca.browser.ui.components.GlassButton
 import com.m1ca.browser.ui.components.GlassButtonVariant
 import com.m1ca.browser.ui.components.GlassCapsule
 import com.m1ca.browser.ui.components.GlassCard
+import com.m1ca.browser.ui.components.GlassModal
 import com.m1ca.browser.ui.components.GlassSearchBar
+import com.m1ca.browser.ui.components.GlassToggle
 import com.m1ca.browser.ui.navigation.M1caScreen
 
 @Composable
@@ -84,13 +87,56 @@ fun LibrarySegmentBar(active: M1caScreen, onSelect: (M1caScreen) -> Unit) {
 }
 
 @Composable
+internal fun CustomBookmarkModal(
+    editing: Bookmark?,
+    defaultPinned: Boolean = false,
+    onDismiss: () -> Unit,
+    onSave: (title: String, url: String, pinnedToHome: Boolean) -> Unit
+) {
+    var title by remember(editing) { mutableStateOf(editing?.title.orEmpty()) }
+    var url by remember(editing) { mutableStateOf(editing?.url.orEmpty()) }
+    var pinned by remember(editing) { mutableStateOf(editing?.pinnedToHome ?: defaultPinned) }
+
+    GlassModal(
+        title = if (editing == null) "Add Custom Bookmark" else "Edit Bookmark",
+        subtitle = "Saved 100% locally. Pin to show on your Home screen shortcuts.",
+        onDismiss = onDismiss
+    ) {
+        ModalInputField("Title (optional)", title, { title = it }, "e.g. GitHub, Notion, News")
+        Spacer(Modifier.height(10.dp))
+        ModalInputField("Website URL", url, { url = it }, "https://example.com")
+        Spacer(Modifier.height(10.dp))
+        GlassToggle(
+            checked = pinned,
+            onCheckedChange = { pinned = it },
+            title = "Pin to Home Shortcuts",
+            subtitle = "Display quick shortcut tile on Home screen"
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GlassButton("Cancel", onDismiss, Modifier.weight(1f), variant = GlassButtonVariant.SecondaryGlass)
+            GlassButton(
+                text = if (editing == null) "Save" else "Update",
+                onClick = { onSave(title, url, pinned) },
+                modifier = Modifier.weight(1f),
+                enabled = url.isNotBlank(),
+                variant = GlassButtonVariant.PrimaryWhite
+            )
+        }
+    }
+}
+
+@Composable
 fun BookmarksScreen(
     controller: M1caBrowserController,
     onNavigate: (M1caScreen) -> Unit,
     onOpenUrl: (String) -> Unit
 ) {
     var filter by remember { mutableStateOf("") }
-    val filtered = remember(filter, controller.bookmarks.size) {
+    var showCreateModal by remember { mutableStateOf(false) }
+    var editingBookmark by remember { mutableStateOf<Bookmark?>(null) }
+
+    val filtered = remember(filter, controller.bookmarks.toList()) {
         if (filter.isBlank()) controller.bookmarks.toList()
         else controller.bookmarks.filter { it.title.contains(filter, true) || it.url.contains(filter, true) }
     }
@@ -98,7 +144,7 @@ fun BookmarksScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.Canvas)
+            .background(M1caColors.StudioBackdropBrush)
             .padding(horizontal = M1caSpacing.lg)
     ) {
         Spacer(Modifier.height(16.dp))
@@ -106,13 +152,23 @@ fun BookmarksScreen(
         Spacer(Modifier.height(14.dp))
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column {
-                Text("Bookmarks", style = MaterialTheme.typography.headlineMedium)
-                Text("Local JSON • Zero cloud sync", style = MaterialTheme.typography.bodyMedium)
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Bookmarks", style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Custom local JSON • Zero cloud sync", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (controller.bookmarks.isNotEmpty()) {
-                GlassCapsule(selected = false, onClick = { controller.clearAllBookmarks() }) {
-                    Text("Clear", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Danger))
+            Spacer(Modifier.width(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                GlassCapsule(selected = true, onClick = { showCreateModal = true }, contentPadding = PaddingValues(horizontal = 11.dp, vertical = 7.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconsaxIcon(IconsaxGlyph.ADD, 13.dp, M1caColors.OnWhite)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.OnWhite))
+                    }
+                }
+                if (controller.bookmarks.isNotEmpty()) {
+                    GlassCapsule(selected = false, onClick = { controller.clearAllBookmarks() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)) {
+                        Text("Clear", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Danger))
+                    }
                 }
             }
         }
@@ -125,7 +181,14 @@ fun BookmarksScreen(
             GlassCard {
                 Text("No saved bookmarks", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
-                Text("Open any page in Explore, tap More, and choose Bookmark to save locally.", style = MaterialTheme.typography.bodyMedium)
+                Text("Create your own custom bookmarks with custom titles & Home shortcuts, or bookmark pages while browsing.", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(12.dp))
+                GlassButton(
+                    text = "Add Custom Bookmark",
+                    onClick = { showCreateModal = true },
+                    glyph = IconsaxGlyph.ADD,
+                    variant = GlassButtonVariant.PrimaryWhite
+                )
             }
         } else {
             LazyColumn(
@@ -134,20 +197,86 @@ fun BookmarksScreen(
                 contentPadding = PaddingValues(bottom = M1caSpacing.FloatingNavClearance)
             ) {
                 items(filtered, key = { it.url }) { bm ->
-                    GlassCard(contentPadding = PaddingValues(14.dp), onClick = { onOpenUrl(bm.url) }) {
+                    GlassCard(highlighted = bm.pinnedToHome, contentPadding = PaddingValues(14.dp), onClick = { onOpenUrl(bm.url) }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconsaxIcon(IconsaxGlyph.BOOKMARK, 17.dp, M1caColors.SkyBlue)
                             Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(bm.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        bm.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (bm.pinnedToHome) {
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            "HOME",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = JetBrainsMonoFamily,
+                                                color = M1caColors.SkyBlue,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        )
+                                    }
+                                }
                                 Text(bm.url, style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            IconsaxIcon(IconsaxGlyph.TRASH, 16.dp, M1caColors.TextSecondary, Modifier.clickable { controller.removeBookmark(bm.url) })
+                            Spacer(Modifier.width(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                IconsaxIcon(
+                                    IconsaxGlyph.HOME,
+                                    16.dp,
+                                    if (bm.pinnedToHome) M1caColors.SkyBlue else M1caColors.TextMuted,
+                                    Modifier.clickable { controller.toggleBookmarkPin(bm.url) }
+                                )
+                                IconsaxIcon(
+                                    IconsaxGlyph.MAGIC_PEN,
+                                    16.dp,
+                                    M1caColors.TextSecondary,
+                                    Modifier.clickable { editingBookmark = bm }
+                                )
+                                IconsaxIcon(
+                                    IconsaxGlyph.TRASH,
+                                    16.dp,
+                                    M1caColors.Danger,
+                                    Modifier.clickable { controller.removeBookmark(bm.url) }
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showCreateModal) {
+        CustomBookmarkModal(
+            editing = null,
+            defaultPinned = false,
+            onDismiss = { showCreateModal = false },
+            onSave = { title, url, pinned ->
+                if (controller.saveCustomBookmark(null, title, url, pinned)) {
+                    showCreateModal = false
+                }
+            }
+        )
+    }
+
+    val editing = editingBookmark
+    if (editing != null) {
+        CustomBookmarkModal(
+            editing = editing,
+            defaultPinned = editing.pinnedToHome,
+            onDismiss = { editingBookmark = null },
+            onSave = { title, url, pinned ->
+                if (controller.saveCustomBookmark(editing.url, title, url, pinned)) {
+                    editingBookmark = null
+                }
+            }
+        )
     }
 }
 
@@ -171,7 +300,7 @@ fun KnowledgeCardsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.Canvas)
+            .background(M1caColors.StudioBackdropBrush)
             .padding(horizontal = M1caSpacing.lg)
     ) {
         Spacer(Modifier.height(16.dp))
@@ -179,11 +308,12 @@ fun KnowledgeCardsScreen(
         Spacer(Modifier.height(14.dp))
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column {
-                Text("Knowledge Cards", style = MaterialTheme.typography.headlineMedium)
-                Text("Offline glass web clips • 100% local", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlueSoft))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Knowledge Cards", style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Offline glass web clips • 100% local", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlueSoft), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (controller.knowledgeCards.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
                 GlassCapsule(selected = false, onClick = { controller.clearKnowledgeCards() }) {
                     Text("Clear", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Danger))
                 }
@@ -244,7 +374,7 @@ fun HistoryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.Canvas)
+            .background(M1caColors.StudioBackdropBrush)
             .padding(horizontal = M1caSpacing.lg)
     ) {
         Spacer(Modifier.height(16.dp))
@@ -252,11 +382,12 @@ fun HistoryScreen(
         Spacer(Modifier.height(14.dp))
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column {
-                Text("Session History", style = MaterialTheme.typography.headlineMedium)
-                Text("RAM-only • Auto-wiped on exit", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Emerald))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Session History", style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("RAM-only • Auto-wiped on exit", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Emerald), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (controller.ephemeralHistory.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
                 GlassCapsule(selected = false, onClick = { controller.clearHistory() }) {
                     Text("Wipe Now", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Danger))
                 }
@@ -303,7 +434,7 @@ fun DownloadsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.Canvas)
+            .background(M1caColors.StudioBackdropBrush)
             .padding(horizontal = M1caSpacing.lg)
     ) {
         Spacer(Modifier.height(16.dp))
@@ -311,11 +442,12 @@ fun DownloadsScreen(
         Spacer(Modifier.height(14.dp))
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column {
-                Text("Downloads", style = MaterialTheme.typography.headlineMedium)
-                Text("${controller.downloads.size} file(s)", style = MaterialTheme.typography.bodyMedium)
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Downloads", style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${controller.downloads.size} file(s)", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
             }
             if (controller.downloads.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
                 GlassCapsule(selected = false, onClick = { controller.clearDownloads() }) {
                     Text("Clear", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Danger))
                 }
@@ -379,21 +511,22 @@ fun ReaderModeScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.Canvas)
+            .background(M1caColors.StudioBackdropBrush)
             .padding(horizontal = M1caSpacing.lg)
     ) {
         Spacer(Modifier.height(14.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(modifier = Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
                 IconsaxIcon(IconsaxGlyph.ARROW_LEFT, 19.dp, M1caColors.TextPrimary)
             }
-
+            Spacer(Modifier.width(6.dp))
             Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 GlassCapsule(selected = false, onClick = {
@@ -454,10 +587,17 @@ fun ReaderModeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("${snap.readTimeMinutes} min read • ${snap.wordCount} words", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.SkyBlueSoft))
+                    Text(
+                        "${snap.readTimeMinutes} min read • ${snap.wordCount} words",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.SkyBlueSoft),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Clip Card", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Emerald), modifier = Modifier.clickable { controller.clipActivePageToKnowledgeCard() })
-                        Text("Summary", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.PureWhite), modifier = Modifier.clickable(onClick = onOpenSummary))
+                        Text("Clip Card", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Emerald, fontWeight = FontWeight.SemiBold), modifier = Modifier.clickable { controller.clipActivePageToKnowledgeCard() })
+                        Text("Summary", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlue, fontWeight = FontWeight.SemiBold), modifier = Modifier.clickable(onClick = onOpenSummary))
                     }
                 }
                 Spacer(Modifier.height(18.dp))
@@ -486,7 +626,7 @@ private fun toBionicText(text: String): AnnotatedString = buildAnnotatedString {
     words.forEachIndexed { idx, word ->
         if (word.length >= 2) {
             val boldLen = ((word.length * 0.45f).toInt()).coerceAtLeast(1)
-            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = M1caColors.PureWhite)) {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = M1caColors.TextPrimary)) {
                 append(word.substring(0, boldLen))
             }
             append(word.substring(boldLen))

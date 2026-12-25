@@ -52,9 +52,22 @@ class M1caCoreTests {
 
     @Test
     fun knowledgeCardsAntiClickbaitAndRssParserWork() {
-        val bm = BookmarkStore(File(tempFolder.root, "bm.json"))
+        val bmFile = File(tempFolder.root, "bm.json")
+        val bm = BookmarkStore(bmFile)
         assertTrue(bm.add("Google", "https://www.google.com"))
         assertFalse(bm.add("Home", "m1ca://home"))
+        assertTrue(bm.upsert(oldUrl = null, title = "My Docs", rawUrl = "docs.rs", pinnedToHome = true))
+        val savedDocs = bm.getAll().first { it.title == "My Docs" }
+        assertEquals("https://docs.rs", savedDocs.url)
+        assertTrue(savedDocs.pinnedToHome)
+        // Edit existing bookmark and verify persistence across reload
+        assertTrue(bm.upsert(oldUrl = savedDocs.url, title = "Rust Docs", rawUrl = "https://doc.rust-lang.org", pinnedToHome = true))
+        bm.togglePin("https://doc.rust-lang.org")
+        val reloadedBm = BookmarkStore(bmFile).getAll()
+        assertEquals(2, reloadedBm.size)
+        val edited = reloadedBm.first { it.url == "https://doc.rust-lang.org" }
+        assertEquals("Rust Docs", edited.title)
+        assertFalse(edited.pinnedToHome)
 
         val dl = DownloadStore(File(tempFolder.root, "dl.json"))
         dl.add(DownloadRecord(fileName = "m1ca.pdf", url = "https://example.com/m1ca.pdf", mimeType = "application/pdf", sizeBytes = 2048, status = "Queued"))
