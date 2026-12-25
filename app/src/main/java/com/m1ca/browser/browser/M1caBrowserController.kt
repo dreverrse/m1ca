@@ -84,9 +84,23 @@ class BrowserTabItem(
     var blockedCount by mutableIntStateOf(0)
     val blockedHosts = mutableStateListOf<String>()
     var pendingHttpFallbackUrl: String? = null
+    var deferredLoadUrl: String? = null
+    var deferredLoadHeaders: Map<String, String> = emptyMap()
     var shieldScriptHandler: ScriptHandler? = null
     @Volatile
     var currentHost: String? = null
+
+    fun flushDeferredLoadIfAttached() {
+        val target = deferredLoadUrl ?: return
+        if (webView.isAttachedToWindow) {
+            val hdrs = deferredLoadHeaders
+            deferredLoadUrl = null
+            deferredLoadHeaders = emptyMap()
+            webView.onResume()
+            webView.resumeTimers()
+            webView.loadUrl(target, hdrs)
+        }
+    }
 
     fun destroy() {
         runCatching { shieldScriptHandler?.remove() }
@@ -283,8 +297,8 @@ class M1caBrowserController(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setBackgroundColor(0xFF111214.toInt())
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            // Keep default WebView compositor (avoid forcing LAYER_TYPE_HARDWARE which causes black screens on Mali/Unisoc GPUs)
+            setBackgroundColor(0xFFFFFFFF.toInt())
             setOnLongClickListener {
                 val hit = hitTestResult
                 val extra = hit.extra
@@ -297,6 +311,12 @@ class M1caBrowserController(
             }
         }
         val tab = BrowserTabItem(webView = webView, space = space)
+        webView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                v.post { tab.flushDeferredLoadIfAttached() }
+            }
+            override fun onViewDetachedFromWindow(v: View) = Unit
+        })
         applyTabSettings(tab)
         webView.webViewClient = createWebViewClient(tab)
         webView.webChromeClient = createWebChromeClient(tab)
@@ -477,9 +497,20 @@ class M1caBrowserController(
 
         tab.isHome = false
         tab.url = targetUrl
+        tab.progress = 12
         tab.isHttps = targetUrl.startsWith("https://", true)
         tab.currentHost = AdBlockEngine.extractHost(targetUrl)
-        tab.webView.loadUrl(targetUrl, AntiFingerprint.privacyHeaders(config.httpsOnly))
+        val headers = AntiFingerprint.privacyHeaders(config.httpsOnly)
+        if (tab.webView.isAttachedToWindow) {
+            tab.deferredLoadUrl = null
+            tab.webView.onResume()
+            tab.webView.resumeTimers()
+            tab.webView.loadUrl(targetUrl, headers)
+        } else {
+            // Defer loadUrl until the WebView is attached & laid out in BrowserView (prevents 0x0 black renders)
+            tab.deferredLoadUrl = targetUrl
+            tab.deferredLoadHeaders = headers
+        }
     }
 
     fun goBack(): Boolean {
@@ -894,6 +925,18 @@ class M1caBrowserController(
                 return true
             }
 
+            if (lower.startsWith("m1ca-retry://")) {
+                val retryUrl = "https://" + rawUrl.substring("m1ca-retry://".length)
+                view.loadUrl(retryUrl, AntiFingerprint.privacyHeaders(config.httpsOnly))
+                return true
+            }
+
+            if (lower.startsWith("m1ca-google://")) {
+                val q = rawUrl.substring("m1ca-google://".length)
+                view.loadUrl(SearchEngine.GOOGLE.buildSearchUrl(q), AntiFingerprint.privacyHeaders(config.httpsOnly))
+                return true
+            }
+
             // Smart External App Confirmation (instead of silent dead block!)
             if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
                 if (lower.startsWith("javascript:") || lower.startsWith("file:") || lower.startsWith("content:")) {
@@ -928,7 +971,9 @@ class M1caBrowserController(
                 tab.pendingHttpFallbackUrl = null
             }
 
-            if (targetUrl != rawUrl || request.isForMainFrame) {
+            // CRITICAL: Only intercept if we actually rewrote the URL; otherwise return false
+            // so Chromium WebView natively handles Google/DuckDuckGo redirects without black screens!
+            if (targetUrl != rawUrl && targetUrl != view.url) {
                 view.loadUrl(targetUrl, AntiFingerprint.privacyHeaders(config.httpsOnly))
                 return true
             }
@@ -986,11 +1031,16 @@ class M1caBrowserController(
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (!request.isForMainFrame) return
+            val failedUrl = request.url?.toString().orEmpty()
+            val reason = error.description?.toString()?.ifBlank { "Connection failed" } ?: "Connection failed"
             val fallback = tab.pendingHttpFallbackUrl
             if (config.httpsOnly && fallback != null) {
                 tab.pendingHttpFallbackUrl = null
-                val reason = error.description?.toString()?.ifBlank { "HTTPS unreachable" } ?: "HTTPS unreachable"
                 view.loadDataWithBaseURL(UrlResolver.HOME_URL, buildHttpsWarningHtml(fallback, reason), "text/html", "UTF-8", null)
+                return
+            }
+            if (failedUrl.startsWith("http://", true) || failedUrl.startsWith("https://", true)) {
+                view.loadDataWithBaseURL(UrlResolver.HOME_URL, buildNetworkErrorHtml(failedUrl, reason), "text/html", "UTF-8", null)
                 return
             }
             super.onReceivedError(view, request, error)
@@ -1073,6 +1123,41 @@ class M1caBrowserController(
                 <p>m1ca tried to upgrade this connection to HTTPS but failed ($safeReason).</p>
                 <div class="url">$safeUrl</div>
                 <a class="btn" href="$allowHref">Continue via HTTP (this session only)</a>
+              </div>
+            </body></html>
+        """.trimIndent()
+    }
+
+    private fun buildNetworkErrorHtml(failedUrl: String, reason: String): String {
+        val host = AdBlockEngine.extractHost(failedUrl).orEmpty()
+        val isDdg = host.contains("duckduckgo.com", true)
+        val safeUrl = failedUrl.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        val safeReason = reason.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        val retryHref = "m1ca-retry://" + failedUrl.removePrefix("https://").removePrefix("http://")
+        val ddgTip = if (isDdg) {
+            "<p style=\"color:#8CC5FF;margin-top:8px;\">Catatan: DuckDuckGo sering diblokir oleh DNS operator/ISP di Indonesia. Kamu bisa mengaktifkan Private DNS (mis. <b>one.one.one.one</b> / <b>dns.quad9.net</b>) di Pengaturan Android, atau gunakan Google / Brave Search di bawah.</p>"
+        } else ""
+        return """
+            <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>
+              body{background:#111214;color:#F5F6F8;font-family:-apple-system,Roboto,sans-serif;padding:28px 18px;}
+              .card{max-width:420px;margin:28px auto;background:#1B1D21;border:1px solid rgba(255,255,255,0.16);border-radius:22px;padding:22px;}
+              .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(91,168,255,0.16);color:#8CC5FF;font-size:11px;font-weight:700;margin-bottom:12px;}
+              h2{font-size:18px;margin:0 0 8px;} p{font-size:13px;color:#A0A5B0;line-height:1.55;}
+              .url{background:#0C0D0F;border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:10px;font-family:monospace;font-size:12px;color:#A0A6B2;word-break:break-all;margin:12px 0;}
+              a.btn{display:block;text-align:center;text-decoration:none;padding:12px;border-radius:999px;font-weight:600;font-size:13px;margin-top:10px;}
+              .primary{background:#FFFFFF;color:#0D0E10;}
+              .secondary{background:rgba(255,255,255,0.1);color:#F5F6F8;border:1px solid rgba(255,255,255,0.18);}
+            </style></head><body>
+              <div class="card">
+                <div class="pill">CONNECTION NOTICE</div>
+                <h2>Situs tidak dapat dijangkau</h2>
+                <p>Alasan: $safeReason</p>
+                $ddgTip
+                <div class="url">$safeUrl</div>
+                <a class="btn primary" href="$retryHref">Coba Muat Ulang</a>
+                <a class="btn secondary" href="https://www.google.com">Buka Google</a>
+                <a class="btn secondary" href="https://search.brave.com">Buka Brave Search</a>
               </div>
             </body></html>
         """.trimIndent()

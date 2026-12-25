@@ -3,9 +3,11 @@ package com.m1ca.browser.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,6 +49,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +59,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.m1ca.browser.R
 import com.m1ca.browser.design.IconsaxGlyph
 import com.m1ca.browser.design.IconsaxIcon
 import com.m1ca.browser.design.JetBrainsMonoFamily
@@ -481,7 +487,11 @@ enum class M1caNavTab(val label: String, val glyph: Char) {
 }
 
 /**
- * 120fps Floating Smoked-Glass Capsule Navigation with a physics-driven sliding active white pill.
+ * Ultra-clean Frosted Blur Floating Dock inspired by https://ibb.co.com/v4YzVh6X:
+ * - Translucent frosted glass rounded bar (24dp corners) with subtle white rim highlight
+ * - 5 crisp icon-only slots (zero cramped text!)
+ * - Center Agent slot uses the official m1ca logo!
+ * - Single gliding pure-white active dot beneath the selected icon at 120fps spring physics!
  */
 @Composable
 fun FloatingNavigation(
@@ -489,45 +499,50 @@ fun FloatingNavigation(
     onSelect: (M1caNavTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val capsuleShape = RoundedCornerShape(M1caRadius.capsule)
+    val dockShape = RoundedCornerShape(24.dp)
     val tabs = M1caNavTab.entries
     val activeIdx = tabs.indexOf(activeTab).coerceAtLeast(0)
 
     SmokedGlassBox(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        shape = capsuleShape,
-        surfaceColor = M1caColors.CapsuleGlass,
-        borderColor = M1caColors.GlassBorderStrong,
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        shape = dockShape,
+        surfaceColor = Color(0xB315171C),
+        borderColor = Color(0x30FFFFFF),
         useBackdropBlur = true,
-        shadowElevation = 20.dp,
-        blurRadius = 22.dp
+        shadowElevation = 22.dp,
+        blurRadius = 24.dp
     ) {
+        // Subtle frosted acrylic horizontal sheen like the reference blur dock
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0x24FFFFFF),
+                            Color(0x0AFFFFFF),
+                            Color(0x14FFFFFF)
+                        )
+                    )
+                )
+        )
+
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp)
-                .padding(5.dp)
+                .height(60.dp)
+                .padding(horizontal = 10.dp)
         ) {
             val slotWidth = maxWidth / tabs.size
-            val indicatorOffset by animateDpAsState(
-                targetValue = slotWidth * activeIdx,
+            val dotCenterX by animateDpAsState(
+                targetValue = slotWidth * activeIdx + (slotWidth / 2) - 2.5.dp,
                 animationSpec = spring(
-                    dampingRatio = 0.80f,
+                    dampingRatio = 0.78f,
                     stiffness = Spring.StiffnessMediumLow
                 ),
-                label = "navSlidingPill"
-            )
-
-            // Physically sliding pure-white active pill
-            Box(
-                modifier = Modifier
-                    .offset(x = indicatorOffset)
-                    .width(slotWidth)
-                    .fillMaxHeight()
-                    .clip(capsuleShape)
-                    .background(M1caColors.PureWhite)
+                label = "navDotGlide"
             )
 
             Row(
@@ -537,37 +552,75 @@ fun FloatingNavigation(
                 tabs.forEach { tab ->
                     val selected = tab == activeTab
                     val fg by animateColorAsState(
-                        targetValue = if (selected) M1caColors.OnWhite else M1caColors.TextSecondary,
+                        targetValue = if (selected) M1caColors.PureWhite else Color(0x99FFFFFF),
                         animationSpec = tween(160),
-                        label = "navFg"
+                        label = "navIconTint"
                     )
-                    Column(
+                    val scale by animateFloatAsState(
+                        targetValue = if (selected) 1.08f else 0.96f,
+                        animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
+                        label = "navIconScale"
+                    )
+
+                    Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clip(capsuleShape)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                                 onClick = { onSelect(tab) }
                             ),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                        contentAlignment = Alignment.Center
                     ) {
-                        IconsaxIcon(glyph = tab.glyph, size = 18.dp, tint = fg)
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = fg,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (tab == M1caNavTab.AGENT) {
+                            // Official m1ca logo as the center AI Agent icon!
+                            val logoShape = RoundedCornerShape(8.dp)
+                            Image(
+                                painter = painterResource(id = R.drawable.m1ca_logo),
+                                contentDescription = "m1ca AI Agent",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .offset(y = (-2).dp)
+                                    .size(25.dp)
+                                    .graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                        alpha = if (selected) 1f else 0.78f
+                                    }
+                                    .clip(logoShape)
+                                    .border(
+                                        width = if (selected) 1.4.dp else 0.8.dp,
+                                        color = if (selected) M1caColors.PureWhite else Color(0x45FFFFFF),
+                                        shape = logoShape
+                                    )
+                            )
+                        } else {
+                            IconsaxIcon(
+                                glyph = tab.glyph,
+                                size = 22.dp,
+                                tint = fg,
+                                modifier = Modifier
+                                    .offset(y = (-2).dp)
+                                    .graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                    }
+                            )
+                        }
                     }
                 }
             }
+
+            // Signature gliding pure-white active dot under the active icon (exact match to reference!)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .offset(x = dotCenterX, y = (-8).dp)
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(M1caColors.PureWhite)
+            )
         }
     }
 }

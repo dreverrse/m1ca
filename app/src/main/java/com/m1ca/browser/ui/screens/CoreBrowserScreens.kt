@@ -57,6 +57,9 @@ import com.m1ca.browser.browser.M1caBrowserController
 import com.m1ca.browser.data.LiveFeedsEngine
 import com.m1ca.browser.data.TabSpace
 import com.m1ca.browser.data.VibeMode
+import com.m1ca.browser.design.DuckDuckGoLogoBadge
+import com.m1ca.browser.design.GitHubLogoBadge
+import com.m1ca.browser.design.GoogleLogoBadge
 import com.m1ca.browser.design.IconsaxGlyph
 import com.m1ca.browser.design.IconsaxIcon
 import com.m1ca.browser.design.JetBrainsMonoFamily
@@ -65,6 +68,9 @@ import com.m1ca.browser.design.M1caLogoBadge
 import com.m1ca.browser.design.M1caRadius
 import com.m1ca.browser.design.M1caSpacing
 import com.m1ca.browser.design.SmokedGlassBox
+import com.m1ca.browser.design.ToolIconBadge
+import com.m1ca.browser.design.WikipediaLogoBadge
+import com.m1ca.browser.design.YouTubeLogoBadge
 import com.m1ca.browser.design.springClickable
 import com.m1ca.browser.privacy.SearchEngine
 import com.m1ca.browser.ui.components.BrowserTabCard
@@ -114,18 +120,22 @@ fun HomeScreen(
     ) {
         Spacer(Modifier.height(14.dp))
 
-        // Top Bar: Firefox-Desktop style compact Weather Widget (left) + Vibe Mode & Burn (right)
+        // Top Bar: Responsive Weather Widget (left, never overflows!) + Vibe Mode & Burn (right)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             GlassCapsule(
+                modifier = Modifier.weight(1f),
                 selected = false,
                 onClick = { showCityModal = true },
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                contentPadding = PaddingValues(horizontal = 11.dp, vertical = 7.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     IconsaxIcon(
                         glyph = if (weather.condition.contains("Clear", true)) IconsaxGlyph.SUN else IconsaxGlyph.CLOUD_SUNNY,
                         size = 15.dp,
@@ -134,38 +144,39 @@ fun HomeScreen(
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = "${weather.temperatureC}°C",
-                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMonoFamily)
+                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMonoFamily),
+                        maxLines = 1
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = "${weather.city} • ${weather.condition}",
                         style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextSecondary),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                GlassCapsule(
-                    selected = controller.vibeMode != VibeMode.NORMAL,
-                    onClick = { showVibeModal = true },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)
-                ) {
-                    Text(
-                        text = controller.vibeMode.label,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = if (controller.vibeMode != VibeMode.NORMAL) M1caColors.OnWhite else M1caColors.TextPrimary
-                        )
-                    )
-                }
-                GlassCapsule(
-                    selected = false,
-                    onClick = { showBurnModal = true },
-                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 7.dp)
-                ) {
-                    IconsaxIcon(IconsaxGlyph.BROOM, 15.dp, M1caColors.Danger)
-                }
+            GlassCapsule(
+                selected = controller.vibeMode != VibeMode.NORMAL,
+                onClick = { showVibeModal = true },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)
+            ) {
+                Text(
+                    text = controller.vibeMode.label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = if (controller.vibeMode != VibeMode.NORMAL) M1caColors.OnWhite else M1caColors.TextPrimary
+                    ),
+                    maxLines = 1
+                )
+            }
+            GlassCapsule(
+                selected = false,
+                onClick = { showBurnModal = true },
+                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 7.dp)
+            ) {
+                IconsaxIcon(IconsaxGlyph.BROOM, 15.dp, M1caColors.Danger)
             }
         }
 
@@ -202,29 +213,28 @@ fun HomeScreen(
 
         Spacer(Modifier.height(22.dp))
 
-        // Firefox PC-Style Top Sites / Shortcuts Grid (4x2)
-        val topSitesRow1 = listOf(
-            Triple("Google", "G", { onOpenUrl("https://www.google.com") }),
-            Triple("YouTube", "YT", { onOpenUrl("https://m.youtube.com") }),
-            Triple("Wikipedia", "W", { onOpenUrl("https://en.wikipedia.org") }),
-            Triple("GitHub", "GH", { onOpenUrl("https://github.com") })
-        )
-        val topSitesRow2 = listOf(
-            Triple("DuckDuckGo", "D", { onOpenUrl("https://duckduckgo.com") }),
-            Triple("Split View", "SV", {
+        // Firefox PC-Style Top Sites Grid with crisp authentic brand logos (Google, YouTube, Wikipedia, GitHub, DuckDuckGo)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ShortcutLogoTile("Google", Modifier.weight(1f), { GoogleLogoBadge() }) { onOpenUrl("https://www.google.com") }
+            ShortcutLogoTile("YouTube", Modifier.weight(1f), { YouTubeLogoBadge() }) { onOpenUrl("https://m.youtube.com") }
+            ShortcutLogoTile("Wikipedia", Modifier.weight(1f), { WikipediaLogoBadge() }) { onOpenUrl("https://en.wikipedia.org") }
+            ShortcutLogoTile("GitHub", Modifier.weight(1f), { GitHubLogoBadge() }) { onOpenUrl("https://github.com") }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ShortcutLogoTile("DuckDuckGo", Modifier.weight(1f), { DuckDuckGoLogoBadge() }) { onOpenUrl("https://duckduckgo.com") }
+            ShortcutLogoTile("Split View", Modifier.weight(1f), { ToolIconBadge(IconsaxGlyph.SPLIT_VIEW, M1caColors.SkyBlue, M1caColors.SkyBlueFill) }) {
                 controller.ensureSplitSecondaryTab("https://www.google.com")
                 onNavigate(M1caScreen.SPLIT_VIEW)
-            }),
-            Triple("Page X-Ray", "XR", {
+            }
+            ShortcutLogoTile("Page X-Ray", Modifier.weight(1f), { ToolIconBadge(IconsaxGlyph.RADAR, M1caColors.Emerald, M1caColors.EmeraldFill) }) {
                 controller.refreshPageSnapshot()
                 onNavigate(M1caScreen.PAGE_XRAY)
-            }),
-            Triple("Cards", "KC", { onNavigate(M1caScreen.KNOWLEDGE_CARDS) })
-        )
-
-        ShortcutGridRow(topSitesRow1)
-        Spacer(Modifier.height(10.dp))
-        ShortcutGridRow(topSitesRow2)
+            }
+            ShortcutLogoTile("Cards", Modifier.weight(1f), { ToolIconBadge(IconsaxGlyph.NOTE_FAVORITE, M1caColors.PureWhite, M1caColors.WhiteGlassFill) }) {
+                onNavigate(M1caScreen.KNOWLEDGE_CARDS)
+            }
+        }
 
         Spacer(Modifier.height(18.dp))
 
@@ -434,44 +444,30 @@ fun HomeScreen(
 }
 
 @Composable
-private fun ShortcutGridRow(items: List<Triple<String, String, () -> Unit>>) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        items.forEach { (label, badge, onClick) ->
-            GlassCard(
-                modifier = Modifier.weight(1f),
-                cornerRadius = 16.dp,
-                contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp),
-                onClick = onClick
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (label == "Google") M1caColors.PureWhite else M1caColors.WhiteGlassFill)
-                            .border(1.dp, M1caColors.GlassBorder, RoundedCornerShape(12.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = badge,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontFamily = JetBrainsMonoFamily,
-                                color = if (label == "Google") M1caColors.OnWhite else M1caColors.TextPrimary
-                            )
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+private fun ShortcutLogoTile(
+    label: String,
+    modifier: Modifier,
+    badge: @Composable () -> Unit,
+    onClick: () -> Unit
+) {
+    GlassCard(
+        modifier = modifier,
+        cornerRadius = 16.dp,
+        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp),
+        onClick = onClick
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            badge()
+            Spacer(Modifier.height(7.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -726,7 +722,6 @@ fun BrowserViewScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(bottom = if (controller.immersiveMode) 0.dp else 76.dp)
         ) {
             AnimatedVisibility(
                 visible = !controller.immersiveMode,
@@ -845,7 +840,30 @@ fun BrowserViewScreen(
                         }
                     }
                 } else {
-                    WebViewHostBox(webView = tab.webView, modifier = Modifier.fillMaxSize())
+                    WebViewHostBox(
+                        webView = tab.webView,
+                        onAttached = { tab.flushDeferredLoadIfAttached() },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (tab.progress in 1..25) {
+                        GlassCapsule(
+                            selected = false,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 14.dp)
+                        ) {
+                            Text(
+                                text = "Loading ${tab.currentHost ?: "page"}…",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFamily,
+                                    color = M1caColors.TextPrimary
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1008,14 +1026,14 @@ fun SplitViewScreen(
             paneUrlInput = topTab?.url.orEmpty(); editingPane = 1
         }
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            if (topTab != null) WebViewHostBox(topTab.webView, Modifier.fillMaxSize())
+            if (topTab != null) WebViewHostBox(topTab.webView, onAttached = { topTab.flushDeferredLoadIfAttached() }, modifier = Modifier.fillMaxSize())
         }
         Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(M1caColors.GlassBorderStrong))
         SplitPaneBar("Pane 2", bottomTab?.currentHost ?: bottomTab?.url.orEmpty()) {
             paneUrlInput = bottomTab?.url.orEmpty(); editingPane = 2
         }
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            if (bottomTab != null) WebViewHostBox(bottomTab.webView, Modifier.fillMaxSize())
+            if (bottomTab != null) WebViewHostBox(bottomTab.webView, onAttached = { bottomTab.flushDeferredLoadIfAttached() }, modifier = Modifier.fillMaxSize())
         }
     }
 
@@ -1055,7 +1073,11 @@ private fun SplitPaneBar(label: String, host: String, onEdit: () -> Unit) {
 }
 
 @Composable
-fun WebViewHostBox(webView: android.webkit.WebView, modifier: Modifier = Modifier) {
+fun WebViewHostBox(
+    webView: android.webkit.WebView,
+    onAttached: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -1068,6 +1090,11 @@ fun WebViewHostBox(webView: android.webkit.WebView, modifier: Modifier = Modifie
                 host.removeAllViews()
                 (webView.parent as? ViewGroup)?.removeView(webView)
                 host.addView(webView, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            }
+            host.post {
+                webView.onResume()
+                webView.resumeTimers()
+                onAttached()
             }
         }
     )

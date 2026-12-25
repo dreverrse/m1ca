@@ -5,9 +5,9 @@ import java.util.Locale
 
 enum class SearchEngine(val displayName: String, val queryTemplate: String, val tag: String) {
     GOOGLE("Google", "https://www.google.com/search?q=%s", "Fastest"),
-    DUCKDUCKGO("DuckDuckGo", "https://duckduckgo.com/?q=%s&kp=-1&k1=-1", "Private"),
-    BRAVE("Brave Search", "https://search.brave.com/search?q=%s", "Independent"),
+    BRAVE("Brave Search", "https://search.brave.com/search?q=%s", "Private"),
     STARTPAGE("Startpage", "https://www.startpage.com/sp/search?query=%s", "Google Private"),
+    DUCKDUCKGO("DuckDuckGo", "https://duckduckgo.com/?q=%s", "Private"),
     QWANT("Qwant", "https://www.qwant.com/?q=%s", "EU Private"),
     MOJEEK("Mojeek", "https://www.mojeek.com/search?q=%s", "No Track");
 

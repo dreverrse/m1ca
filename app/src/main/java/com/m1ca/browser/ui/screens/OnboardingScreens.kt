@@ -123,23 +123,21 @@ fun WelcomeScreen(onNext: () -> Unit, onSkip: () -> Unit) {
                 .height(270.dp),
             contentAlignment = Alignment.Center
         ) {
-            // Subtle angled ambient preview cards behind the floating smoked glass box
+            // Crisp upright ambient glass layers behind the floating smoked prompt card (zero tilt/rotation!)
             Box(
                 modifier = Modifier
-                    .offset(x = 58.dp, y = (-52).dp)
-                    .rotate(10f)
-                    .size(width = 135.dp, height = 100.dp)
+                    .offset(x = 46.dp, y = (-46).dp)
+                    .size(width = 140.dp, height = 96.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0x387F3D34))
+                    .background(Color(0x3825426B))
                     .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(18.dp))
             )
             Box(
                 modifier = Modifier
-                    .offset(x = (-58).dp, y = 52.dp)
-                    .rotate(-9f)
-                    .size(width = 135.dp, height = 100.dp)
+                    .offset(x = (-46).dp, y = 46.dp)
+                    .size(width = 140.dp, height = 96.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0x3825426B))
+                    .background(Color(0x301E3A2E))
                     .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(18.dp))
             )
 
@@ -268,11 +266,8 @@ fun BrowserOnboardingScreen(onNext: () -> Unit, onSkip: () -> Unit) {
                 borderColor = M1caColors.GlassBorder
             ) {
                 Text(
-                    text = "300+ shield rules",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = FontFamily.Serif,
-                        fontStyle = FontStyle.Italic
-                    ),
+                    text = "300+ Rust shield rules",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
                 )
             }
