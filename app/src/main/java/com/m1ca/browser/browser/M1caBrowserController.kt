@@ -56,6 +56,7 @@ import com.m1ca.browser.privacy.AntiFingerprint
 import com.m1ca.browser.privacy.CosmeticFilter
 import com.m1ca.browser.privacy.PrivacyCleaner
 import com.m1ca.browser.privacy.PrivacyConfig
+import com.m1ca.browser.privacy.SearchEngine
 import com.m1ca.browser.privacy.UrlResolver
 import com.m1ca.browser.privacy.UrlSanitizer
 import com.m1ca.browser.privacy.WebViewHardener
