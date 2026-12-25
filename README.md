@@ -1,55 +1,24 @@
-# Veil Browser
+# Liquid Obsidian — AI Browser
 
-Browser Android native yang **sangat amat ringan**, **bebas iklan**, dan **mengutamakan privasi total**.
+**Browse freely. Think smarter.**
 
-Dibangun menggunakan Kotlin + Android System WebView bawaan perangkat (tanpa *bundle* engine browser besar dan tanpa library telemetri pihak ketiga), sehingga ukuran APK sangat kecil (~1–2 MB), hemat RAM, dan langsung terbuka seketika.
+A futuristic, minimalist, ultra-lightweight Android AI Browser built with **Kotlin + Jetpack Compose**, **Balanced Glassmorphism** (deep obsidian black `#050608`, frosted glass surfaces with API-level blur fallback, subtle white borders, Ice Blue `#7DD3FC` interactive accents), and a hardened native Android WebView privacy core.
 
-## Fitur Utama
+## Design System & Components
+- **Design Tokens**: `ObsidianColors`, `ObsidianSpacing`, `ObsidianRadius`, `FrostedGlassContainer` (API 31+ backdrop blur + clean frosted fallback on API 26–30), `LiquidObsidianTheme`, `ObsidianIcons`.
+- **13 Reusable Components**:
+  `GlassCard`, `GlassCapsule`, `GlassSearchBar`, `GlassBottomSheet`, `FloatingNavigation` (Home, Explore, AI Agent, Library, Settings), `AIAgentComposer`, `AIMessageBubble`, `BrowserToolbar`, `BrowserTabCard`, `PrivacyStatusCard`, `GlassModal`, `GlassToggle`, `GlassButton`.
 
-### 1. Ad & Tracker Blocker Bawaan (`AdBlockEngine`, `CosmeticFilter`, `UrlSanitizer`)
-- **Blokir level jaringan (`shouldInterceptRequest`)**: ratusan domain jaringan iklan, pelacak analitik, *session replay*, *pop-under*, dan *cryptominer* (global & regional Indonesia) diblokir **sebelum menyentuh jaringan**.
-- **Tracking Parameter Stripper**: otomatis membersihkan parameter pelacak pada URL (`utm_*`, `fbclid`, `gclid`, `ttclid`, `igshid`, `si`, dll.) tanpa merusak tautan (seperti timestamp `?t=` YouTube).
-- **Cosmetic Ad Hiding**: menyembunyikan ruang iklan kosong dan *sticky banner* lewat injeksi CSS ringan.
+## All 24 Functional Screens
+1. Splash · 2. Welcome · 3. AI Browser Onboarding · 4. AI Agent Onboarding · 5. Privacy Onboarding · 6. Get Started
+7. Home · 8. Browser View · 9. Search & Suggestions · 10. Tab Manager
+11. AI Chat · 12. Agent Mode · 13. Research Mode · 14. Page Summary · 15. Agent Tasks
+16. Privacy Dashboard · 17. AdBlock Settings · 18. Website Permissions
+19. Bookmarks · 20. History (Ephemeral RAM-only) · 21. Downloads · 22. Reader Mode
+23. Settings · 24. Premium
 
-### 2. Mode Ephemeral / Auto-Hapus Total (`PrivacyCleaner`, `SessionCleanupService`)
-- **Auto-hapus saat ditutup**: setiap kali aplikasi keluar atau di-*swipe* dari *Recents*, seluruh cookie, cache, riwayat, IndexedDB, LocalStorage, form data, kredensial HTTP, dan file `app_webview` dihapus total.
-- **Tombol Burn (🔥)**: satu ketukan untuk menghancurkan semua tab dan menghapus seluruh sesi seketika.
-- **Opsi Auto-Hapus saat ke Background**: bisa diaktifkan dari Perisai Privasi.
-- **Anti-Screenshot & Hide in Recents** (`FLAG_SECURE`): aktif secara bawaan agar layar tidak tertangkap di App Switcher.
-- **No-Personalized-Learning Keyboard**: memberi tahu keyboard Android untuk tidak mempelajari/merekam URL atau pencarian yang diketik.
-
-### 3. HTTPS-Only Mode & WebView Hardening (`WebViewHardener`, `VeilWebViewClient`)
-- **HTTPS-Only**: otomatis meningkatkan koneksi `http://` ke `https://` dan memblokir *subresource* HTTP tidak aman (`MIXED_CONTENT_NEVER_ALLOW`). Jika situs tidak mendukung HTTPS, muncul halaman peringatan dengan pilihan eksplisit *allow once* (hanya di RAM sesi ini).
-- **Validasi SSL ketat**: tidak pernah meloloskan sertifikat SSL yang tidak valid.
-- **Blokir Third-Party Cookies, Pop-up, & Autoplay** secara bawaan.
-- **Zero File/Geolocation/Camera/Mic leak**: akses `file://`, `content://`, geolokasi, kamera, dan mikrofon diblokir total; izin manifest hanya `INTERNET` & `ACCESS_NETWORK_STATE`.
-- **Opt-out Telemetri WebView**: `WebView.MetricsOptOut = true`, `allowBackup = false`, dan menghapus header `X-Requested-With` agar identitas aplikasi tidak bocor ke situs web.
-
-### 4. Anti-Fingerprinting & User-Agent Generik (`AntiFingerprint`)
-- Menggunakan **Reduced Generic Chrome Mobile UA** (`Linux; Android 10; K`) agar model HP, merek, dan *build ID* tidak terbaca situs.
-- Injeksi skrip anti-fingerprinting pada *document-start*: mengirim `DNT: 1` & `Sec-GPC: 1`, menormalkan `hardwareConcurrency` & `deviceMemory`, menonaktifkan `getBattery()` & `sendBeacon()`, **memblokir kebocoran IP WebRTC**, serta menyamarkan sidik jari Canvas & WebGL per sesi.
-- Tersedia toggle **Matikan JavaScript** untuk mode baca super ringan dan keamanan maksimum.
-
-### 5. Fungsionalitas Browser Esensial
-- **Multi-Tab Manager**: buat, pindah, dan tutup tab terisolasi dengan mudah.
-- **Bookmark Lokal** (`filesDir/bookmarks.json`): tersimpan murni di perangkat, tanpa akun/cloud/backup.
-- **Find in Page**: cari teks di halaman lengkap dengan jumlah kecocokan dan navigasi atas/bawah.
-- **Pilihan Mesin Pencari Privat**: DuckDuckGo (default), Startpage, Brave Search, Qwant, Mojeek.
-
-## Cara Build APK
-
-### Opsi 1: Android Studio / Gradle Lokal (JDK 17 + Android SDK 34)
-```bash
-cd /root/veil-browser
-gradle :app:testDebugUnitTest :app:assembleDebug
-```
-File APK hasil build akan berada di:
-`app/build/outputs/apk/debug/app-debug.apk`
-
-Untuk build rilis super kecil (dengan R8 minification & resource shrinking):
-```bash
-gradle :app:assembleRelease
-```
-
-### Opsi 2: Build Otomatis via GitHub Actions
-Proyek ini sudah menyertakan `.github/workflows/android.yml`. Cukup push ke repositori GitHub, lalu unduh artefak `veil-browser-debug-apk` dari tab **Actions**.
+## Privacy & Lightweight Core
+- **300+ Domain Ad & Tracker Blocker** (`shouldInterceptRequest`) + Custom Block/Allowlist + Cosmetic Filter + URL Tracking Stripper.
+- **HTTPS-Only Mode**, strict SSL validation, Third-Party Cookie blocking, Pop-up & Autoplay blocking, Anti-Fingerprinting (reduced generic UA, Canvas/WebGL noise, WebRTC IP leak block, `DNT: 1`, `Sec-GPC: 1`), `WebView.MetricsOptOut`, and `X-Requested-With` stripping.
+- **Ephemeral Auto-Wipe** on exit/swipe-from-Recents + one-tap Burn button + Anti-Screenshot (`FLAG_SECURE`).
+- **Hybrid On-Device AI**: Live DOM Page Summary, Reader Mode, Agent Mode, Research Mode & AI Chat work 100% locally with zero API keys (optional BYOK OpenAI-compatible endpoint in Settings).

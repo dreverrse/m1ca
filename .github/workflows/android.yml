@@ -1,4 +1,4 @@
-name: Build Veil Browser APK
+name: Build Liquid Obsidian APK
 
 on:
   push:
@@ -11,7 +11,7 @@ on:
       vcode:
         description: 'versionCode (naikkan tiap rilis)'
         required: false
-        default: '1'
+        default: '2'
 
 permissions:
   contents: write
@@ -53,14 +53,14 @@ jobs:
       - name: Run Unit Tests & Build Debug APK
         run: |
           gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace \
-            -Pvcode=${{ github.event.inputs.vcode || '1' }}
+            -Pvcode=${{ github.event.inputs.vcode || '2' }}
 
       - name: Rename APK for Release
         run: |
           set -euo pipefail
           SRC="$(ls app/build/outputs/apk/debug/*.apk | head -1)"
-          cp "$SRC" "veil-browser-build-${{ github.run_number }}.apk"
-          ls -lh "veil-browser-build-${{ github.run_number }}.apk"
+          cp "$SRC" "liquid-obsidian-build-${{ github.run_number }}.apk"
+          ls -lh "liquid-obsidian-build-${{ github.run_number }}.apk"
 
       - name: Publish APK to GitHub Releases
         if: ${{ github.event_name != 'pull_request' }}
@@ -68,9 +68,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          APK="veil-browser-build-${{ github.run_number }}.apk"
-          TAG="build-${{ github.run_number }}"
+          APK="liquid-obsidian-build-${{ github.run_number }}.apk"
+          TAG="obsidian-build-${{ github.run_number }}"
           gh release create "$TAG" "$APK" \
-            --title "Veil Browser Build #${{ github.run_number }}" \
-            --notes "APK siap instal untuk Android (minSdk 26 / Android 8.0+). Commit: ${{ github.sha }}" \
+            --title "Liquid Obsidian AI Browser Build #${{ github.run_number }}" \
+            --notes "Liquid Obsidian AI Browser — Browse freely. Think smarter. Jetpack Compose + Balanced Glassmorphism + 24 Screens + Privacy Shield. Commit: ${{ github.sha }}" \
             --prerelease

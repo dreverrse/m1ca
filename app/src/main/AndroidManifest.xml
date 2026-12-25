@@ -1,23 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Strictly minimal permissions: no location, camera, mic, contacts, or storage access -->
+    <!-- Strictly minimal permissions: zero telemetry, zero location/camera/mic access -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
-        android:name=".VeilApplication"
+        android:name=".ObsidianApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
         android:hardwareAccelerated="true"
-        android:icon="@drawable/ic_launcher_veil"
+        android:icon="@drawable/ic_launcher_obsidian"
         android:label="@string/app_name"
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
-        android:theme="@style/Theme.VeilBrowser">
+        android:theme="@style/Theme.LiquidObsidian">
 
-        <!-- Opt out of Google WebView metrics collection -->
+        <!-- Opt out of Android WebView UMA telemetry -->
         <meta-data
             android:name="android.webkit.WebView.MetricsOptOut"
             android:value="true" />
@@ -34,7 +34,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Allow Veil Browser to open http/https links from other apps -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -44,7 +43,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Ephemeral cleanup service triggered when user swipes the app from Recents -->
+        <!-- Ephemeral cleanup hook triggered when swiped away from Android Recents -->
         <service
             android:name=".privacy.SessionCleanupService"
             android:exported="false"

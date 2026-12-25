@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "VeilBrowser"
+rootProject.name = "LiquidObsidian"
 include(":app")

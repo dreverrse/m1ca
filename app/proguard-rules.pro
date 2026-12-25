@@ -1,3 +1,2 @@
-# Keep minimal rules for Veil Browser
--keep class com.veil.browser.** { *; }
+-keep class com.obsidian.browser.** { *; }
 -dontwarn android.webkit.**

@@ -4,17 +4,20 @@ plugins {
 }
 
 android {
-    namespace = "com.veil.browser"
+    namespace = "com.obsidian.browser"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.veil.browser"
+        applicationId = "com.obsidian.browser"
         minSdk = 26
         targetSdk = 34
-        versionCode = (project.findProperty("vcode") as String?)?.toIntOrNull() ?: 1
-        versionName = (project.findProperty("vname") as String?) ?: "1.0.0"
+        versionCode = (project.findProperty("vcode") as String?)?.toIntOrNull() ?: 2
+        versionName = (project.findProperty("vname") as String?) ?: "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        vectorDrawables {
+            useSupportLibrary = true
+        }
     }
 
     buildTypes {
@@ -42,16 +45,33 @@ android {
     }
 
     buildFeatures {
-        viewBinding = true
+        compose = true
+    }
+
+    composeOptions {
+        kotlinCompilerExtensionVersion = "1.5.14"
+    }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
     }
 }
 
 dependencies {
-    // Minimal native dependencies to keep APK tiny (<2 MB) and RAM footprint ultra-low
     implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.appcompat:appcompat:1.7.0")
-    implementation("androidx.activity:activity-ktx:1.9.1")
+    implementation("androidx.activity:activity-compose:1.9.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
     implementation("androidx.webkit:webkit:1.11.0")
+
+    val composeBom = platform("androidx.compose:compose-bom:2024.06.00")
+    implementation(composeBom)
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.animation:animation")
+    implementation("androidx.compose.material3:material3")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
