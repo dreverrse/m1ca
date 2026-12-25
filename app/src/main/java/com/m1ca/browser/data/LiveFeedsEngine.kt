@@ -2,14 +2,15 @@ package com.m1ca.browser.data
 
 import androidx.compose.runtime.Immutable
 import org.json.JSONObject
-import org.xmlpull.v1.XmlPullParser
-import org.xmlpull.v1.XmlPullParserFactory
+import org.w3c.dom.Element
+import org.xml.sax.InputSource
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.StringReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import javax.xml.parsers.DocumentBuilderFactory
 
 @Immutable
 data class CityPreset(val name: String, val lat: Double, val lon: Double)
@@ -125,75 +126,60 @@ object LiveFeedsEngine {
 
     fun parseFeedXml(xml: String, sourceName: String, maxPerFeed: Int = 3): List<AiNewsItem> {
         return runCatching {
-            val factory = XmlPullParserFactory.newInstance()
-            factory.isNamespaceAware = false
-            val parser = factory.newPullParser()
-            parser.setInput(StringReader(xml))
+            val dbf = DocumentBuilderFactory.newInstance().apply {
+                isNamespaceAware = false
+                runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+                runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+                runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+            }
+            val doc = dbf.newDocumentBuilder().parse(InputSource(StringReader(xml)))
+            val rssItems = doc.getElementsByTagName("item")
+            val nodes = if (rssItems.length > 0) rssItems else doc.getElementsByTagName("entry")
 
             val results = mutableListOf<AiNewsItem>()
-            var insideEntry = false
-            var title = ""
-            var link = ""
-            var desc = ""
-            var tagName = ""
-
-            var event = parser.eventType
-            while (event != XmlPullParser.END_DOCUMENT && results.size < maxPerFeed) {
-                when (event) {
-                    XmlPullParser.START_TAG -> {
-                        val name = parser.name.lowercase(Locale.ROOT)
-                        if (name == "item" || name == "entry") {
-                            insideEntry = true
-                            title = ""
-                            link = ""
-                            desc = ""
-                        } else if (insideEntry) {
-                            tagName = name
-                            if (name == "link") {
-                                val href = parser.getAttributeValue(null, "href")
-                                if (!href.isNullOrBlank()) link = href.trim()
-                            }
-                        }
-                    }
-                    XmlPullParser.TEXT -> {
-                        if (insideEntry) {
-                            val t = parser.text.orEmpty().trim()
-                            if (t.isNotEmpty()) {
-                                when (tagName) {
-                                    "title" -> title += t
-                                    "link" -> if (link.isEmpty()) link = t
-                                    "description", "summary", "content" -> if (desc.length < 220) desc += t
-                                }
-                            }
-                        }
-                    }
-                    XmlPullParser.END_TAG -> {
-                        val name = parser.name.lowercase(Locale.ROOT)
-                        if (name == "item" || name == "entry") {
-                            insideEntry = false
-                            val cleanTitle = stripHtml(title).trim()
-                            val cleanDesc = stripHtml(desc).trim().take(150).let {
-                                if (it.length >= 150) "$it…" else it
-                            }
-                            if (cleanTitle.isNotEmpty() && link.startsWith("http")) {
-                                results.add(
-                                    AiNewsItem(
-                                        title = cleanTitle,
-                                        source = sourceName,
-                                        url = link,
-                                        summary = cleanDesc.ifEmpty { "Read full AI report privately inside m1ca." },
-                                        tag = "AI News"
-                                    )
-                                )
-                            }
-                        }
-                        tagName = ""
-                    }
+            for (i in 0 until nodes.length) {
+                if (results.size >= maxPerFeed) break
+                val elem = nodes.item(i) as? Element ?: continue
+                val title = stripHtml(firstTagText(elem, "title")).trim()
+                val link = extractLink(elem).trim()
+                val rawDesc = firstTagText(elem, "description")
+                    .ifBlank { firstTagText(elem, "summary") }
+                    .ifBlank { firstTagText(elem, "content") }
+                val cleanDesc = stripHtml(rawDesc).trim().take(150).let {
+                    if (it.length >= 150) "$it…" else it
                 }
-                event = parser.next()
+                if (title.isNotEmpty() && link.startsWith("http")) {
+                    results.add(
+                        AiNewsItem(
+                            title = title,
+                            source = sourceName,
+                            url = link,
+                            summary = cleanDesc.ifEmpty { "Read full AI report privately inside m1ca." },
+                            tag = "AI News"
+                        )
+                    )
+                }
             }
             results
         }.getOrDefault(emptyList())
+    }
+
+    private fun firstTagText(parent: Element, tag: String): String {
+        val list = parent.getElementsByTagName(tag)
+        if (list.length == 0) return ""
+        return list.item(0)?.textContent.orEmpty()
+    }
+
+    private fun extractLink(parent: Element): String {
+        val list = parent.getElementsByTagName("link")
+        for (i in 0 until list.length) {
+            val el = list.item(i) as? Element ?: continue
+            val href = el.getAttribute("href")
+            if (!href.isNullOrBlank() && href.startsWith("http")) return href
+            val text = el.textContent.orEmpty().trim()
+            if (text.startsWith("http")) return text
+        }
+        return ""
     }
 
     private fun httpGet(urlStr: String): String? = runCatching {
