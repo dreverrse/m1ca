@@ -6,9 +6,14 @@ import android.os.ParcelFileDescriptor
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URL
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.security.cert.X509Certificate
 import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.SNIHostName
+import javax.net.ssl.SNIServerName
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
 
 /**
  * DNS-only VPN: resolves through DNS-over-HTTPS so an operator blockpage cannot
@@ -39,9 +44,17 @@ class DohDnsService : VpnService() {
         var running: Boolean = false
             private set
 
-        private val DOH_ENDPOINTS = listOf(
-            "https://dns.google/dns-query",
-            "https://cloudflare-dns.com/dns-query"
+        /**
+         * Resolver host + literal IP + path. The IP is literal on purpose: while
+         * the tunnel is up every DNS lookup — including dns.google's own —
+         * comes back to this service, so resolving the DoH hostname would be a
+         * deadlock. Connect by IP, SNI with the host, verify the certificate SAN.
+         */
+        private val DOH_SERVERS = listOf(
+            Triple("dns.google", "8.8.8.8", "/dns-query"),
+            Triple("dns.google", "8.8.4.4", "/dns-query"),
+            Triple("cloudflare-dns.com", "1.1.1.1", "/dns-query"),
+            Triple("cloudflare-dns.com", "1.0.0.1", "/dns-query")
         )
 
         private val queries = AtomicInteger(0)
@@ -145,25 +158,105 @@ class DohDnsService : VpnService() {
     }
 
     private fun resolveViaDoh(query: ByteArray): ByteArray? {
-        for (endpoint in DOH_ENDPOINTS) {
-            if (!allowedEndpoint(endpoint)) continue
-            val answer = runCatching {
-                val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = 4_000
-                    readTimeout = 4_000
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/dns-message")
-                    setRequestProperty("Accept", "application/dns-message")
-                    setRequestProperty("DNT", "1")
-                }
-                conn.outputStream.use { it.write(query) }
-                if (conn.responseCode !in 200..299) return@runCatching null
-                conn.inputStream.use { readAll(it) }
-            }.getOrNull()
-            if (answer != null && answer.isNotEmpty()) return answer
+        for ((host, ip, path) in DOH_SERVERS) {
+            val answer = runCatching { dohPost(host, ip, path, query) }.getOrNull()
+            if (answer != null && answer.isNotEmpty()) {
+                auditQuery(host)
+                return answer
+            }
         }
         return null
+    }
+
+    /** POSTs a DNS wire message over TLS to a literal IP, SNI + certificate SAN checked. */
+    private fun dohPost(host: String, ip: String, path: String, query: ByteArray): ByteArray? {
+        val plain = Socket()
+        protect(plain)
+        plain.connect(InetSocketAddress(ip, 443), 4_000)
+        plain.soTimeout = 4_000
+        val ssl = SSLContext.getDefault().socketFactory
+            .createSocket(plain, host, 443, true) as SSLSocket
+        try {
+            ssl.soTimeout = 4_000
+            runCatching {
+                val params = ssl.sslParameters
+                params.serverNames = listOf<SNIServerName>(SNIHostName(host))
+                ssl.sslParameters = params
+            }
+            ssl.startHandshake()
+            val leaf = ssl.session.peerCertificates.firstOrNull() as? X509Certificate ?: return null
+            if (!certMatches(leaf, host)) return null
+
+            val header = "POST $path HTTP/1.1\r\n" +
+                "Host: $host\r\n" +
+                "Content-Type: application/dns-message\r\n" +
+                "Accept: application/dns-message\r\n" +
+                "Content-Length: ${query.size}\r\n" +
+                "DNT: 1\r\n" +
+                "Connection: close\r\n\r\n"
+            val out = ssl.outputStream
+            out.write(header.toByteArray(Charsets.US_ASCII))
+            out.write(query)
+            out.flush()
+            return httpBody(readAll(ssl.inputStream))
+        } finally {
+            runCatching { ssl.close() }
+        }
+    }
+
+    private fun certMatches(cert: X509Certificate, host: String): Boolean {
+        val names = runCatching { cert.subjectAlternativeNames }.getOrNull() ?: return false
+        for (entry in names) {
+            val type = entry.getOrNull(0) as? Int
+            val value = entry.getOrNull(1) as? String ?: continue
+            if (type != 2) continue // 2 = dNSName
+            if (value.equals(host, ignoreCase = true)) return true
+            if (value.startsWith("*.")) {
+                val suffix = value.substring(1)
+                if (host.endsWith(suffix, ignoreCase = true) &&
+                    host.count { it == '.' } == value.count { it == '.' }
+                ) return true
+            }
+        }
+        return false
+    }
+
+    private fun httpBody(raw: ByteArray): ByteArray? {
+        val headEnd = indexOfHeaderEnd(raw)
+        if (headEnd < 0) return null
+        val head = String(raw, 0, headEnd, Charsets.ISO_8859_1)
+        if (!head.startsWith("HTTP/1.1 200") && !head.startsWith("HTTP/1.0 200")) return null
+        val body = raw.copyOfRange(headEnd + 4, raw.size)
+        return if (head.contains("chunked", ignoreCase = true)) dechunk(body) else body
+    }
+
+    private fun indexOfHeaderEnd(raw: ByteArray): Int {
+        for (i in 0 until raw.size - 3) {
+            if (raw[i] == '\r'.code.toByte() && raw[i + 1] == '\n'.code.toByte() &&
+                raw[i + 2] == '\r'.code.toByte() && raw[i + 3] == '\n'.code.toByte()
+            ) return i
+        }
+        return -1
+    }
+
+    private fun dechunk(body: ByteArray): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        var pos = 0
+        while (pos < body.size) {
+            var lineEnd = pos
+            while (lineEnd + 1 < body.size &&
+                !(body[lineEnd] == '\r'.code.toByte() && body[lineEnd + 1] == '\n'.code.toByte())
+            ) lineEnd++
+            if (lineEnd + 1 >= body.size) break
+            val sizeText = String(body, pos, lineEnd - pos, Charsets.US_ASCII).trim().substringBefore(';')
+            val size = sizeText.toIntOrNull(16) ?: return null
+            pos = lineEnd + 2
+            if (size == 0) break
+            if (pos + size > body.size) return null
+            out.write(body, pos, size)
+            pos += size + 2
+        }
+        return out.toByteArray()
     }
 
     private fun readAll(input: InputStream): ByteArray {
@@ -177,16 +270,12 @@ class DohDnsService : VpnService() {
         return out.toByteArray()
     }
 
-    /** Only the two DoH resolvers, https only, audited periodically rather than per packet. */
-    private fun allowedEndpoint(endpoint: String): Boolean {
-        if (!endpoint.startsWith("https://")) return false
-        val host = AdBlockEngine.extractHost(endpoint.lowercase()).orEmpty()
-        if (host != "dns.google" && host != "cloudflare-dns.com") return false
+    /** Audited on first query, then every 50 — not per packet. */
+    private fun auditQuery(host: String) {
         val n = queries.incrementAndGet()
         if (n == 1 || n % 50 == 0) {
             AuditLog.recordEvent(host, "VPN-DNS", "allow", "ALLOWED", "DoH queries: $n")
         }
-        return true
     }
 
     private fun readU16(b: ByteArray, off: Int): Int =
