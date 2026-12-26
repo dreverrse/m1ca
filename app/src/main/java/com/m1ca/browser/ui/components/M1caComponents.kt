@@ -644,9 +644,9 @@ fun BrowserToolbar(
     modifier: Modifier = Modifier
 ) {
     val isDark = M1caColors.isDark
-    val glassSurface = M1caColors.ElevatedSurface.copy(alpha = if (isDark) 0.76f else 0.80f)
-    val glassRim = if (isDark) Color(0x36FFFFFF) else Color(0xD8FFFFFF)
-    val innerPillBg = M1caColors.CanvasDeep.copy(alpha = if (isDark) 0.72f else 0.75f)
+    val solidSurface = M1caColors.ElevatedSurface
+    val borderStroke = M1caColors.GlassBorderStrong
+    val innerPillBg = M1caColors.CanvasDeep
     val barShape = RoundedCornerShape(M1caRadius.capsule)
 
     Box(
@@ -660,8 +660,8 @@ fun BrowserToolbar(
                 spotColor = M1caColors.activePalette.spotShadow
             )
             .clip(barShape)
-            .background(glassSurface)
-            .border(1.dp, glassRim, barShape)
+            .background(solidSurface)
+            .border(0.75.dp, borderStroke, barShape)
     ) {
         Row(
             modifier = Modifier

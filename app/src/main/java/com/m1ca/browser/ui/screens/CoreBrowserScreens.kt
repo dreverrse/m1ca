@@ -901,7 +901,7 @@ fun BrowserViewScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 2.dp)
                         .clip(RoundedCornerShape(M1caRadius.capsule))
-                        .background(M1caColors.ElevatedSurface.copy(alpha = 0.90f))
+                        .background(M1caColors.ElevatedSurface)
                         .border(0.75.dp, M1caColors.SkyBlueBorder, RoundedCornerShape(M1caRadius.capsule))
                         .padding(horizontal = 14.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -940,7 +940,7 @@ fun BrowserViewScreen(
                 SmokedGlassBox(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(M1caRadius.capsule),
-                    surfaceColor = M1caColors.SmokeGlassStrong.copy(alpha = 0.92f),
+                    surfaceColor = M1caColors.SmokeGlassStrong,
                     borderColor = M1caColors.GlassBorderStrong
                 ) {
                     Row(
