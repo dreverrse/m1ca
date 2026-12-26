@@ -76,6 +76,7 @@ import com.m1ca.browser.privacy.StreamAdShield
 import com.m1ca.browser.privacy.TabIdentity
 import com.m1ca.browser.privacy.ThirdPartyMap
 import com.m1ca.browser.privacy.UrlResolver
+import com.m1ca.browser.privacy.VideoDetector
 import com.m1ca.browser.privacy.UrlSanitizer
 import com.m1ca.browser.privacy.WebViewHardener
 import java.util.Locale
@@ -335,7 +336,9 @@ class M1caBrowserController(
                 meta = "m1ca AI"
             )
         )
-        createTab(initialUrl = null, space = TabSpace.FOCUS, switchTo = true)
+        if (!restoreOpenTabs()) {
+            createTab(initialUrl = null, space = TabSpace.FOCUS, switchTo = true)
+        }
         refreshHomeFeeds()
     }
 
@@ -577,6 +580,7 @@ class M1caBrowserController(
         val removed = tabs.removeAt(index)
         removed.destroy()
         TabIdentity.forget(removed.id)
+        persistOpenTabs()
         if (tabs.isEmpty()) {
             activeTabIndex = -1
             createTab(switchTo = true)
@@ -985,6 +989,94 @@ class M1caBrowserController(
     fun isDohDnsActive(): Boolean = DohDnsService.running
 
     // -----------------------------------------------------------------------
+    // Video download offer + open-tab persistence
+    // -----------------------------------------------------------------------
+
+    data class VideoOffer(val url: String, val host: String, val title: String)
+
+    /** Non-null while the UI should show its "Download video" popup. */
+    var videoOffer by mutableStateOf<VideoOffer?>(null)
+        private set
+
+    private val offeredVideoUrls = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    private fun offerVideo(url: String, tab: BrowserTabItem) {
+        if (url.isBlank() || videoOffer != null) return
+        if (!offeredVideoUrls.add(url)) return
+        if (offeredVideoUrls.size > 60) offeredVideoUrls.clear()
+        videoOffer = VideoOffer(url = url, host = tab.currentHost.orEmpty(), title = tab.title)
+    }
+
+    private fun offerVideosFromJson(json: String, tab: BrowserTabItem) {
+        if (json.isBlank()) return
+        val arr = runCatching { org.json.JSONArray(json) }.getOrNull() ?: return
+        for (i in 0 until arr.length()) {
+            val url = arr.optString(i)
+            if (url.isNotBlank()) {
+                offerVideo(url, tab)
+                if (videoOffer != null) return
+            }
+        }
+    }
+
+    /** User tapped the popup: queue the URL through the normal download gate. */
+    fun acceptVideoOffer() {
+        val offer = videoOffer ?: return
+        videoOffer = null
+        turboDownloader.enqueue(rawUrl = offer.url, userAgent = AntiFingerprint.GENERIC_MOBILE_UA)
+    }
+
+    fun dismissVideoOffer() {
+        videoOffer = null
+    }
+
+    /** Saves open tabs (not the home tab) so they come back after leaving the app. */
+    fun persistOpenTabs() {
+        runCatching {
+            val arr = org.json.JSONArray()
+            var active = 0
+            var index = 0
+            for (t in tabs) {
+                if (!t.isHome && t.url.isNotBlank() && t.url != UrlResolver.HOME_URL) {
+                    arr.put(
+                        org.json.JSONObject()
+                            .put("url", t.url)
+                            .put("title", t.title)
+                            .put("space", t.space.name)
+                    )
+                    if (index == activeTabIndex) active = arr.length() - 1
+                }
+                index++
+            }
+            val root = org.json.JSONObject().put("active", active).put("tabs", arr)
+            config.openTabsJson = root.toString()
+        }
+    }
+
+    /** Recreates the previous session's tabs. Returns false when nothing was saved. */
+    private fun restoreOpenTabs(): Boolean {
+        val raw = config.openTabsJson
+        if (raw.isBlank()) return false
+        val root = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return false
+        val arr = root.optJSONArray("tabs") ?: return false
+        if (arr.length() == 0) return false
+        val wanted = root.optInt("active", 0)
+        var count = 0
+        for (i in 0 until arr.length().coerceAtMost(12)) {
+            val o = arr.optJSONObject(i) ?: continue
+            val url = o.optString("url")
+            if (url.isBlank()) continue
+            val space = runCatching { TabSpace.valueOf(o.optString("space", "FOCUS")) }
+                .getOrDefault(TabSpace.FOCUS)
+            createTab(initialUrl = url, space = space, switchTo = count == wanted)
+            count++
+        }
+        if (count == 0) return false
+        if (activeTabIndex == -1) activeTabIndex = 0
+        return true
+    }
+
+    // -----------------------------------------------------------------------
     // DevTools-grade inspect (CDP over the WebView devtools socket)
     // -----------------------------------------------------------------------
 
@@ -1180,8 +1272,9 @@ class M1caBrowserController(
         runCatching { tts?.shutdown() }
         tts = null
         exitFullscreenVideo()
-        val allViews = tabs.map { it.webView } + listOfNotNull(splitSecondaryTab?.webView)
-        SessionSandbox.wipeDeep(context, allViews)
+        // Keep cookies and the open tabs: leaving the app must not log the user out.
+        // A wipe here is explicit only (shredSession or autoWipeOnBackground).
+        persistOpenTabs()
         config.clearSessionOverrides()
         tabs.forEach { it.destroy() }
         tabs.clear()
@@ -1234,6 +1327,7 @@ class M1caBrowserController(
                 wasBlocked = decision is RequestGate.Decision.Block
             )
             if (request.isForMainFrame) TabIdentity.noteHost(tab.id, uri.host.orEmpty())
+            if (!request.isForMainFrame && VideoDetector.looksLikeMedia(rawUrl)) offerVideo(rawUrl, tab)
 
             return when (decision) {
                 is RequestGate.Decision.Allow -> super.shouldInterceptRequest(view, request)
@@ -1400,6 +1494,12 @@ class M1caBrowserController(
                     // filtering. Empty string for a host that is neither.
                     val streamJs = StreamAdShield.buildJs(tab.currentHost)
                     if (streamJs.isNotEmpty()) view.evaluateJavascript(streamJs, null)
+                    // Media detection: scan the DOM and read back what the player
+                    // exposed, so the UI can offer "Download video".
+                    view.evaluateJavascript(VideoDetector.scanJs(), null)
+                    view.evaluateJavascript(VideoDetector.READ_FOUND_JS) { raw ->
+                        offerVideosFromJson(decodeJsStringPayload(raw), tab)
+                    }
                     if (config.smartWebDarkMode) {
                         view.evaluateJavascript(CosmeticFilter.SMART_DARK_ENABLE_JS, null)
                     }

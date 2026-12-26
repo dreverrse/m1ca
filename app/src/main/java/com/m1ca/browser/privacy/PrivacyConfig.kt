@@ -142,6 +142,11 @@ class PrivacyConfig(context: Context) {
         get() = prefs.getBoolean("dl_require_checksum", false)
         set(v) = prefs.edit().putBoolean("dl_require_checksum", v).apply()
 
+    /** Open tabs snapshot as JSON: {"active": n, "tabs":[{url,title,space}]}. */
+    var openTabsJson: String
+        get() = prefs.getString("open_tabs_json", "") ?: ""
+        set(v) = prefs.edit().putString("open_tabs_json", v).apply()
+
     /**
      * Hosts the user has explicitly approved for a BYOK endpoint this session.
      * In memory only: a pasted endpoint must be re-confirmed after a restart.

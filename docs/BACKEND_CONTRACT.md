@@ -167,6 +167,15 @@ Behaviour: interface `10.111.222.1/30`, DNS server `10.111.222.2`, route `/32` t
 
 Limits: IPv4 DNS packets only (the tun advertises an IPv4 resolver, so that is what the OS emits); a system revoke (another VPN takes over) closes the tunnel via `onRevoke()`.
 
+---
+
+## 9. Session persistence, tab restore, video offer, APK install
+
+- **Leaving the app no longer wipes the session.** `destroyAllOnExit()` saves the open tabs and keeps cookies; wiping is explicit only (`shredSession()` or `config.autoWipeOnBackground`). `TabIdentity.switchTo` no longer clears the jar on the first tab of a process.
+- **Open tabs are persisted** to `config.openTabsJson` (`{"active": n, "tabs":[{url,title,space}]}`) at page finish and on tab close, and recreated in the controller init by `restoreOpenTabs()`. Max 12.
+- **Video download offer.** `controller.videoOffer: VideoOffer?(url, host, title)` becomes non-null when a `.mp4/.m3u8/.webm/.mpd/.mov` URL is spotted — either in the DOM via `VideoDetector.scanJs()` or from a subresource request in `shouldInterceptRequest`. UI shows a popup while it is non-null; **Confirm** calls `controller.acceptVideoOffer()` (enqueues through `turboDownloader`, gate applies), **Not now** calls `controller.dismissVideoOffer()`. Duplicates per URL are ignored; a `blob:` source is skipped. An `.m3u8` is a playlist, not a muxed file — the popup may say so.
+- **APK install.** `TurboDownloadManager.openFile` hands `.apk` to the system package installer; if `REQUEST_INSTALL_PACKAGES` (now declared) is not granted it opens `ACTION_MANAGE_UNKNOWN_APP_SOURCES` for m1ca first.
+
 **Frontend wired — Antigravity:**
 - **Multimodal AI (§6)**: `AiChatScreen` now reads/compresses images & binary attachments asynchronously up to `M1caAiEngine.MAX_ATTACHMENT_BYTES` (4 MB) and dispatches via `controller.sendAiChatWithAttachment(...)` for OpenAI/Claude/Gemini/Hermes Vision while preserving text extraction for source/text files.
 - **DevTools CDP (§7)**: `PageXRayScreen` → `DevTools` tab wires `enableDevTools`, `devToolsDomTree`, `devToolsComputedStyle` (filterable), `devToolsEvaluate` (CDP Runtime REPL with Page JS fallback), and `devToolsNetworkCookies`, with strict `disableDevTools()` cleanup on tab switch and `DisposableEffect.onDispose`.

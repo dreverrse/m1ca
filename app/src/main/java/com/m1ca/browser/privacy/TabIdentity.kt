@@ -58,8 +58,13 @@ object TabIdentity {
         val cm = CookieManager.getInstance()
         val previous = activeTabId
         if (previous == tabId) return
-
-        if (previous != null) snapshot(cm, previous)
+        if (previous == null) {
+            // First tab of this process. Cookies on disk belong to this tab from
+            // the last run — keep them so logins survive leaving the app.
+            activeTabId = tabId
+            return
+        }
+        snapshot(cm, previous)
 
         runCatching { cm.removeAllCookies(null) }
         for ((host, header) in stashes[tabId].orEmpty()) {

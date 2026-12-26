@@ -250,7 +250,18 @@ class TurboDownloadManager(
             onToast("Saved in Downloads/${task.fileName}")
             return
         }
+        val isApk = task.mimeType.contains("android.package-archive", true) ||
+            task.fileName.endsWith(".apk", true)
         runCatching {
+            if (isApk && !context.packageManager.canRequestPackageInstalls()) {
+                onToast("Izinkan install dari m1ca, lalu buka lagi filenya")
+                val settings = Intent(
+                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}")
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(settings)
+                return
+            }
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(Uri.parse(uriStr), task.mimeType.ifBlank { "*/*" })
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
