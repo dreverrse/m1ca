@@ -182,7 +182,12 @@ fun PrivacyDashboardScreen(
             GlassToggle(httpsOnly, { httpsOnly = it; cfg.httpsOnly = it; controller.applyPrivacySettings(true) }, title = "HTTPS-Only Mode", subtitle = "Upgrade HTTP & block insecure subresources")
             GlassToggle(antiFp, { antiFp = it; cfg.antiFingerprint = it; controller.applyPrivacySettings(true) }, title = "Anti-Fingerprinting & Anti-WebRTC", subtitle = "Reduced UA, Canvas/WebGL noise & IP shield")
             GlassToggle(antiShot, { antiShot = it; cfg.antiScreenshot = it; controller.applyPrivacySettings() }, title = "Anti-Screenshot (FLAG_SECURE)", subtitle = "Hide app preview in Android Recents")
-            GlassToggle(wipeOnBg, { wipeOnBg = it; cfg.autoWipeOnBackground = it; controller.bumpConfigRevision() }, title = "Auto-Wipe on Background", subtitle = "Shred session whenever you switch apps")
+            GlassToggle(
+                checked = wipeOnBg,
+                onCheckedChange = { wipeOnBg = it; cfg.autoWipeOnBackground = it; controller.bumpConfigRevision() },
+                title = "Auto-Wipe on Background",
+                subtitle = if (wipeOnBg) "Wipes logins & tabs whenever you switch apps" else "Off — Google logins & open tabs stay saved"
+            )
             GlassToggle(strictChecksum, { strictChecksum = it; cfg.requireDownloadChecksum = it; controller.bumpConfigRevision() }, title = "Require Download Checksum", subtitle = "Only keep downloads with verified SHA-256")
         }
 
@@ -659,7 +664,11 @@ fun SettingsScreen(
                 IconsaxGlyph.GLOBAL
             ) { showDnsModal = true }
             IosDivider()
-            IosGroupRow("Privacy Dashboard", "${controller.sessionAdsBlocked} blocked • Audit & Sandbox", IconsaxGlyph.SHIELD_TICK) {
+            IosGroupRow(
+                "Privacy Dashboard",
+                "${controller.sessionAdsBlocked} blocked • " + if (cfg.autoWipeOnBackground) "Auto-wipe ON" else "Logins & tabs saved",
+                IconsaxGlyph.SHIELD_TICK
+            ) {
                 onNavigate(M1caScreen.PRIVACY_DASHBOARD)
             }
             IosDivider()

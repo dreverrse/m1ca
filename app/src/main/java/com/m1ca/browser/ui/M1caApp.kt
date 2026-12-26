@@ -355,6 +355,69 @@ fun M1caApp(
                 }
             }
 
+            // Video Download Offer Popup (backed by Hermes VideoDetector + TurboDownloadManager)
+            val videoOffer = controller.videoOffer
+            if (videoOffer != null && currentScreen != M1caScreen.SPLASH) {
+                val cleanPath = videoOffer.url.substringBefore('?').substringBefore('#').lowercase()
+                val extLabel = when {
+                    cleanPath.endsWith(".mp4") -> "MP4"
+                    cleanPath.endsWith(".webm") -> "WEBM"
+                    cleanPath.endsWith(".mov") -> "MOV"
+                    cleanPath.endsWith(".m3u8") -> "HLS M3U8"
+                    cleanPath.endsWith(".mpd") -> "DASH MPD"
+                    else -> "VIDEO"
+                }
+                val isPlaylist = cleanPath.endsWith(".m3u8") || cleanPath.endsWith(".mpd")
+                GlassModal(
+                    title = if (isPlaylist) "Download Stream Playlist?" else "Download Video?",
+                    subtitle = videoOffer.title.ifBlank { videoOffer.host.ifBlank { "Playable media detected on this page." } },
+                    onDismiss = { controller.dismissVideoOffer() }
+                ) {
+                    Text(
+                        text = "$extLabel • ${videoOffer.host.ifBlank { "Media" }}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            color = M1caColors.SkyBlue
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = videoOffer.url,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (isPlaylist) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "Note: .m3u8/.mpd is a streaming playlist manifest, not a single muxed MP4 file.",
+                            style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Amber)
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GlassButton(
+                            text = "Not Now",
+                            onClick = { controller.dismissVideoOffer() },
+                            modifier = Modifier.weight(1f),
+                            variant = GlassButtonVariant.SecondaryGlass
+                        )
+                        GlassButton(
+                            text = "Download",
+                            onClick = {
+                                controller.acceptVideoOffer()
+                                navigateTo(M1caScreen.DOWNLOADS)
+                            },
+                            modifier = Modifier.weight(1f),
+                            glyph = IconsaxGlyph.DOWNLOAD,
+                            variant = GlassButtonVariant.PrimaryWhite
+                        )
+                    }
+                }
+            }
+
             // Smart External App Confirmation Modal
             val extUri = controller.pendingExternalUri
             if (extUri != null) {

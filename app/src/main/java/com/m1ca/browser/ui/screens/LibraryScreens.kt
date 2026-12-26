@@ -621,6 +621,8 @@ private fun TurboDownloadCard(
     val isRunning = task.state == TurboDownloadState.DOWNLOADING || task.state == TurboDownloadState.CONNECTING
     val isDone = task.state == TurboDownloadState.COMPLETED
     val isFailed = task.state == TurboDownloadState.FAILED
+    val isApk = task.fileName.endsWith(".apk", ignoreCase = true) ||
+        task.mimeType.contains("android.package-archive", ignoreCase = true)
     val pct = (task.progress * 100f).toInt().coerceIn(0, 100)
 
     val statusColor = when (task.state) {
@@ -716,7 +718,16 @@ private fun TurboDownloadCard(
                 }
             } else {
                 GlassCapsule(selected = true, onClick = onOpen, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
-                    Text("Open File", style = MaterialTheme.typography.labelSmall.copy(color = Color.White))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isApk) {
+                            IconsaxIcon(IconsaxGlyph.DOWNLOAD, 13.dp, Color.White)
+                            Spacer(Modifier.width(5.dp))
+                        }
+                        Text(
+                            text = if (isApk) "Install APK" else "Open File",
+                            style = MaterialTheme.typography.labelSmall.copy(color = Color.White)
+                        )
+                    }
                 }
             }
             GlassCapsule(selected = false, onClick = onCopyLink, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
