@@ -634,6 +634,7 @@ fun BrowserToolbar(
     canGoBack: Boolean,
     zapModeActive: Boolean,
     onBack: () -> Unit,
+    onHome: () -> Unit = {},
     onAddressClick: () -> Unit,
     onReload: () -> Unit = {},
     onShieldClick: () -> Unit,
@@ -657,6 +658,13 @@ fun BrowserToolbar(
                 .padding(horizontal = 6.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            ToolbarGlyphBtn(
+                glyph = IconsaxGlyph.HOME,
+                tint = M1caColors.TextPrimary,
+                enabled = true,
+                onClick = onHome
+            )
+
             ToolbarGlyphBtn(
                 glyph = IconsaxGlyph.ARROW_LEFT,
                 tint = if (canGoBack) M1caColors.TextPrimary else M1caColors.TextMuted,

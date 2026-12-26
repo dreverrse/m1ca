@@ -257,8 +257,11 @@ fun M1caApp(
                 }
             }
 
-            // Clean Solid iPhone Floating Navigation Dock — auto-hides while searching or typing!
+            // Clean Solid iPhone Floating Navigation Dock:
+            // Auto-hides while browsing live websites, searching, or when keyboard is open!
+            val isBrowsingLiveWebsite = currentScreen == M1caScreen.BROWSER_VIEW && controller.activeTab?.isHome == false
             val showNav = currentScreen.showFloatingNav &&
+                !isBrowsingLiveWebsite &&
                 !controller.isSearchOverlayOpen &&
                 !isKeyboardOpen &&
                 !(currentScreen == M1caScreen.HOME && isHomeSearching) &&

@@ -839,6 +839,7 @@ fun BrowserViewScreen(
                     canGoBack = tab?.canGoBack ?: false,
                     zapModeActive = controller.zapModeActive,
                     onBack = { controller.goBack() },
+                    onHome = { onNavigate(M1caScreen.HOME) },
                     onAddressClick = { controller.isSearchOverlayOpen = true },
                     onReload = { controller.reloadActiveTab() },
                     onShieldClick = {
@@ -1042,6 +1043,14 @@ fun BrowserViewScreen(
                 }
             }
             Spacer(Modifier.height(10.dp))
+            SheetRow("Go to Home", IconsaxGlyph.HOME) {
+                showToolsSheet = false
+                onNavigate(M1caScreen.HOME)
+            }
+            SheetRow("Downloads (Turbo IDM)", IconsaxGlyph.DOWNLOAD) {
+                showToolsSheet = false
+                onNavigate(M1caScreen.DOWNLOADS)
+            }
             SheetRow("Inspect Element (DevTools)", IconsaxGlyph.CODE) {
                 showToolsSheet = false
                 controller.activateInspectMode()

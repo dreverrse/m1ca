@@ -13,17 +13,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,11 +45,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.m1ca.browser.ai.AgentTaskStatus
+import com.m1ca.browser.ai.AiChatMessage
 import com.m1ca.browser.ai.AiProvider
 import com.m1ca.browser.ai.CustomThemeSpec
 import com.m1ca.browser.ai.M1caAiEngine
@@ -50,9 +63,12 @@ import com.m1ca.browser.browser.M1caBrowserController
 import com.m1ca.browser.design.IconsaxGlyph
 import com.m1ca.browser.design.IconsaxIcon
 import com.m1ca.browser.design.JetBrainsMonoFamily
+import com.m1ca.browser.design.LoraSerifFamily
 import com.m1ca.browser.design.M1caColors
+import com.m1ca.browser.design.M1caLogoMark
 import com.m1ca.browser.design.M1caRadius
 import com.m1ca.browser.design.M1caSpacing
+import com.m1ca.browser.design.springClickable
 import com.m1ca.browser.nativecore.M1caRustCore
 import com.m1ca.browser.privacy.PopupShield
 import com.m1ca.browser.privacy.TabIdentity
@@ -95,89 +111,266 @@ fun AiWorkspaceSegmentBar(active: M1caScreen, onSelect: (M1caScreen) -> Unit) {
     }
 }
 
+/**
+ * Claude-Inspired Editorial AI Chat Screen:
+ * - Minimalist top bar with model/provider switcher pill + quick Themes, Redaction, New Chat icons
+ * - Signature Claude empty greeting in Lora editorial serif ("How can I help today?") + 2x2 starter cards
+ * - Full-width borderless editorial AI responses with Copy & Open actions, paired with subtle user pill bubbles
+ * - Iconic floating Claude-style rounded composer snug above the keyboard (zero dead gap!)
+ */
 @Composable
 fun AiChatScreen(
     controller: M1caBrowserController,
     onNavigate: (M1caScreen) -> Unit,
     onOpenUrl: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val isKeyboardOpen = WindowInsets.ime.getBottom(density) > 0
+    val listState = rememberLazyListState()
+
     var input by remember { mutableStateOf("") }
     var showRedactionModal by remember { mutableStateOf(false) }
+    var showToolsModal by remember { mutableStateOf(false) }
     val activeTab = controller.activeTab
+    val rev = controller.configRevision
+    val provider = remember(rev) { AiProvider.fromName(controller.config.aiProvider) }
+    val hasUserMessages = controller.chatMessages.any { it.isUser }
+
+    LaunchedEffect(controller.chatMessages.size, controller.isAiThinking) {
+        if (hasUserMessages && controller.chatMessages.isNotEmpty()) {
+            runCatching { listState.animateScrollToItem(controller.chatMessages.lastIndex) }
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.StudioBackdropBrush)
+            .background(M1caColors.Canvas)
             .padding(horizontal = M1caSpacing.lg)
-            .padding(bottom = M1caSpacing.FloatingNavClearance)
+            .padding(bottom = if (isKeyboardOpen) 10.dp else M1caSpacing.FloatingNavClearance)
     ) {
-        Spacer(Modifier.height(16.dp))
-        AiWorkspaceSegmentBar(active = M1caScreen.AI_CHAT, onSelect = onNavigate)
         Spacer(Modifier.height(12.dp))
 
+        // Claude-style ultra-clean Top Bar: Model Pill (left) + minimal action icons (right)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("m1ca AI Chat", style = MaterialTheme.typography.headlineMedium)
+            Row(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .clip(RoundedCornerShape(M1caRadius.capsule))
+                    .background(M1caColors.ElevatedSurface)
+                    .border(0.75.dp, M1caColors.GlassBorder, RoundedCornerShape(M1caRadius.capsule))
+                    .springClickable { showToolsModal = true }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                M1caLogoMark(height = 12.dp, tint = M1caColors.SkyBlue)
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (activeTab != null && !activeTab.isHome) "Context: ${activeTab.title}" else M1caRustCore.engineLabel,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.SkyBlueSoft),
+                    text = if (provider == AiProvider.ON_DEVICE) "m1ca AI" else provider.displayName,
+                    style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(Modifier.width(5.dp))
+                IconsaxIcon(IconsaxGlyph.ARROW_RIGHT, 11.dp, M1caColors.TextMuted)
             }
+
+            Spacer(Modifier.width(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlassCapsule(selected = false, onClick = { showRedactionModal = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
-                    Text("Redaction", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlue))
+                ClaudeTopIconBtn(IconsaxGlyph.MAGIC_PEN, M1caColors.SkyBlue) {
+                    onNavigate(M1caScreen.AI_THEME_STUDIO)
                 }
-                GlassCapsule(selected = false, onClick = { controller.clearAiChat() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
-                    Text("Clear", style = MaterialTheme.typography.labelSmall)
+                ClaudeTopIconBtn(IconsaxGlyph.SHIELD_TICK, M1caColors.Emerald) {
+                    showRedactionModal = true
                 }
-            }
-        }
-
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            listOf("Buat tema Kyoto Matcha", "Buat tema OLED Lavender", "Check clickbait & summarize", "Page X-Ray audit").forEach { chip ->
-                GlassCapsule(selected = false, onClick = { controller.sendAiChat(chip) }, contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp)) {
-                    Text(chip, style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary))
+                ClaudeTopIconBtn(IconsaxGlyph.ADD, M1caColors.TextPrimary) {
+                    controller.clearAiChat()
                 }
             }
         }
 
         Spacer(Modifier.height(10.dp))
-        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(controller.chatMessages, key = { it.id }) { msg ->
-                AIMessageBubble(
-                    text = msg.text,
-                    isUser = msg.isUser,
-                    metaLabel = msg.meta,
-                    actionLabel = msg.actionLabel,
-                    onActionClick = msg.actionUrl?.let { url -> { onOpenUrl(url) } }
+
+        // Conversation Body OR Iconic Claude Centered Serif Greeting
+        if (!hasUserMessages) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                M1caLogoMark(height = 38.dp, tint = M1caColors.SkyBlue)
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = "How can I help today?",
+                    style = MaterialTheme.typography.displaySmall.copy(
+                        fontFamily = LoraSerifFamily,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 27.sp,
+                        lineHeight = 34.sp
+                    ),
+                    textAlign = TextAlign.Center
                 )
+                if (activeTab != null && !activeTab.isHome) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(M1caRadius.capsule))
+                            .background(M1caColors.ElevatedSurface)
+                            .border(0.75.dp, M1caColors.GlassBorder, RoundedCornerShape(M1caRadius.capsule))
+                            .padding(horizontal = 11.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconsaxIcon(IconsaxGlyph.GLOBAL, 12.dp, M1caColors.SkyBlue)
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = activeTab.title.ifBlank { activeTab.currentHost.orEmpty() },
+                            style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextSecondary),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(26.dp))
+
+                // Clean 2x2 Editorial Starter Cards
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ClaudeStarterCard(
+                        title = "Kyoto Matcha",
+                        subtitle = "Generate browser theme",
+                        glyph = IconsaxGlyph.MAGIC_PEN,
+                        modifier = Modifier.weight(1f)
+                    ) { controller.sendAiChat("Buat tema Kyoto Matcha") }
+                    ClaudeStarterCard(
+                        title = "Summarize",
+                        subtitle = "Check clickbait & TL;DR",
+                        glyph = IconsaxGlyph.DOCUMENT_TEXT,
+                        modifier = Modifier.weight(1f)
+                    ) { controller.sendAiChat("Check clickbait & summarize") }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ClaudeStarterCard(
+                        title = "OLED Lavender",
+                        subtitle = "Dark aesthetic prompt",
+                        glyph = IconsaxGlyph.MOON,
+                        modifier = Modifier.weight(1f)
+                    ) { controller.sendAiChat("Buat tema OLED Lavender") }
+                    ClaudeStarterCard(
+                        title = "Privacy X-Ray",
+                        subtitle = "Inspect page trackers",
+                        glyph = IconsaxGlyph.SHIELD_TICK,
+                        modifier = Modifier.weight(1f)
+                    ) { controller.sendAiChat("Page X-Ray audit") }
+                }
             }
-            if (controller.isAiThinking) {
-                item { AIMessageBubble("Analyzing on-device…", false, metaLabel = "m1ca Rust AI") }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(vertical = 8.dp)
+            ) {
+                items(controller.chatMessages.filterIndexed { idx, m -> !(idx == 0 && !m.isUser) }, key = { it.id }) { msg ->
+                    ClaudeChatEntry(
+                        msg = msg,
+                        onCopy = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("m1ca AI reply", msg.text))
+                        },
+                        onOpenUrl = msg.actionUrl?.let { url -> { onOpenUrl(url) } }
+                    )
+                }
+                if (controller.isAiThinking) {
+                    item {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        ) {
+                            M1caLogoMark(height = 12.dp, tint = M1caColors.SkyBlue)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Thinking…",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = LoraSerifFamily,
+                                    color = M1caColors.TextSecondary
+                                )
+                            )
+                        }
+                    }
+                }
             }
         }
 
         Spacer(Modifier.height(10.dp))
-        M1caFloatingComposer(
+
+        // Iconic Claude Floating Rounded Composer
+        ClaudeComposer(
             value = input,
             onValueChange = { input = it },
-            onSubmit = { val p = input; input = ""; controller.sendAiChat(p) },
-            modeLabel = AiProvider.fromName(controller.config.aiProvider).displayName,
-            onModeClick = { onNavigate(M1caScreen.SETTINGS) },
-            placeholder = "Ask OpenAI / Claude / Gemini / Hermes or type 'buat tema…'",
-            isBusy = controller.isAiThinking
+            providerLabel = if (provider == AiProvider.ON_DEVICE) "On-Device" else provider.displayName,
+            activePageHost = activeTab?.takeIf { !it.isHome }?.currentHost,
+            isBusy = controller.isAiThinking,
+            onOpenTools = { showToolsModal = true },
+            onOpenThemes = { onNavigate(M1caScreen.AI_THEME_STUDIO) },
+            onOpenSettings = { onNavigate(M1caScreen.SETTINGS) },
+            onSubmit = {
+                val p = input.trim()
+                if (p.isNotEmpty() && !controller.isAiThinking) {
+                    input = ""
+                    controller.sendAiChat(p)
+                }
+            }
         )
+    }
+
+    if (showToolsModal) {
+        GlassModal(
+            title = "AI Workspace",
+            subtitle = "Switch tools or configure OpenAI, Claude, Gemini & Hermes.",
+            onDismiss = { showToolsModal = false }
+        ) {
+            listOf(
+                Triple("AI Theme Studio", "Restyle m1ca with a prompt", M1caScreen.AI_THEME_STUDIO),
+                Triple("Autonomous Agent", "Run 1-tap playbooks", M1caScreen.AGENT_MODE),
+                Triple("Page Summary", "Anti-clickbait & takeaways", M1caScreen.PAGE_SUMMARY),
+                Triple("Research Mode", "Multi-engine brief", M1caScreen.RESEARCH_MODE),
+                Triple("Agent Tasks", "Session execution log", M1caScreen.AGENT_TASKS),
+                Triple("AI Provider & Keys", "OpenAI • Claude • Gemini • Hermes", M1caScreen.SETTINGS)
+            ).forEach { (title, sub, dest) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(M1caRadius.sm))
+                        .clickable {
+                            showToolsModal = false
+                            onNavigate(dest)
+                        }
+                        .padding(vertical = 10.dp, horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(title, style = MaterialTheme.typography.titleMedium)
+                        Text(sub, style = MaterialTheme.typography.labelSmall)
+                    }
+                    IconsaxIcon(IconsaxGlyph.ARROW_RIGHT, 13.dp, M1caColors.TextMuted)
+                }
+            }
+        }
     }
 
     if (showRedactionModal) {
@@ -197,6 +390,254 @@ fun AiChatScreen(
             )
             Spacer(Modifier.height(12.dp))
             GlassButton("Close", { showRedactionModal = false }, Modifier.fillMaxWidth(), variant = GlassButtonVariant.PrimaryWhite)
+        }
+    }
+}
+
+@Composable
+private fun ClaudeTopIconBtn(glyph: Char, tint: Color, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(M1caColors.ElevatedSurface)
+            .border(0.75.dp, M1caColors.GlassBorder, CircleShape)
+            .springClickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        IconsaxIcon(glyph, 16.dp, tint)
+    }
+}
+
+@Composable
+private fun ClaudeStarterCard(
+    title: String,
+    subtitle: String,
+    glyph: Char,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(M1caColors.ElevatedSurface)
+            .border(0.75.dp, M1caColors.GlassBorder, RoundedCornerShape(16.dp))
+            .springClickable(onClick = onClick)
+            .padding(14.dp)
+    ) {
+        IconsaxIcon(glyph, 17.dp, M1caColors.SkyBlue)
+        Spacer(Modifier.height(10.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(2.dp))
+        Text(subtitle, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun ClaudeChatEntry(
+    msg: AiChatMessage,
+    onCopy: () -> Unit,
+    onOpenUrl: (() -> Unit)?
+) {
+    if (msg.isUser) {
+        // Subtle right-aligned user pill (Claude iOS style)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 290.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(M1caColors.CanvasDeep)
+                    .padding(horizontal = 15.dp, vertical = 11.dp)
+            ) {
+                Text(
+                    text = msg.text,
+                    style = MaterialTheme.typography.bodyLarge.copy(color = M1caColors.TextPrimary)
+                )
+            }
+        }
+    } else {
+        // Full-width borderless editorial AI response (signature Claude style!)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                M1caLogoMark(height = 11.dp, tint = M1caColors.SkyBlue)
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = msg.meta.ifBlank { "m1ca AI" },
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = M1caColors.TextSecondary,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.height(7.dp))
+            Text(
+                text = msg.text,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    color = M1caColors.TextPrimary,
+                    lineHeight = 23.sp
+                )
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(M1caRadius.capsule))
+                        .clickable(onClick = onCopy)
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconsaxIcon(IconsaxGlyph.COPY, 13.dp, M1caColors.TextMuted)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Copy", style = MaterialTheme.typography.labelSmall)
+                }
+                if (!msg.actionLabel.isNullOrBlank() && onOpenUrl != null) {
+                    GlassCapsule(
+                        selected = true,
+                        onClick = onOpenUrl,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp)
+                    ) {
+                        Text(msg.actionLabel, style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.OnWhite))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClaudeComposer(
+    value: String,
+    onValueChange: (String) -> Unit,
+    providerLabel: String,
+    activePageHost: String?,
+    isBusy: Boolean,
+    onOpenTools: () -> Unit,
+    onOpenThemes: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onSubmit: () -> Unit
+) {
+    val canSend = value.isNotBlank() && !isBusy
+    val shape = RoundedCornerShape(24.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(M1caColors.ElevatedSurface)
+            .border(0.75.dp, if (value.isNotEmpty()) M1caColors.SkyBlueBorder else M1caColors.GlassBorder, shape)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        if (!activePageHost.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(M1caRadius.capsule))
+                    .background(M1caColors.Canvas)
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconsaxIcon(IconsaxGlyph.GLOBAL, 11.dp, M1caColors.SkyBlue)
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = activePageHost,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (value.isEmpty()) {
+                Text(
+                    text = "Reply to m1ca…",
+                    style = MaterialTheme.typography.bodyLarge.copy(color = M1caColors.TextMuted),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                maxLines = 5,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = M1caColors.TextPrimary),
+                cursorBrush = SolidColor(M1caColors.SkyBlue),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { if (canSend) onSubmit() }),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(M1caColors.Canvas)
+                        .springClickable(onClick = onOpenTools),
+                    contentAlignment = Alignment.Center
+                ) {
+                    IconsaxIcon(IconsaxGlyph.ADD, 15.dp, M1caColors.TextPrimary)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(M1caColors.Canvas)
+                        .springClickable(onClick = onOpenThemes),
+                    contentAlignment = Alignment.Center
+                ) {
+                    IconsaxIcon(IconsaxGlyph.MAGIC_PEN, 14.dp, M1caColors.SkyBlue)
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(M1caRadius.capsule))
+                        .background(M1caColors.Canvas)
+                        .springClickable(onClick = onOpenSettings)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = providerLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(if (canSend) M1caColors.SkyBlue else M1caColors.CanvasDeep)
+                    .springClickable(enabled = canSend, onClick = onSubmit),
+                contentAlignment = Alignment.Center
+            ) {
+                IconsaxIcon(
+                    glyph = IconsaxGlyph.ARROW_UP,
+                    size = 16.dp,
+                    tint = if (canSend) M1caColors.OnWhite else M1caColors.TextMuted
+                )
+            }
         }
     }
 }
