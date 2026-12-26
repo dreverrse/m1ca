@@ -1,0 +1,117 @@
+# GitLab CI mirror of .github/workflows/android.yml
+#
+# Why this exists: the GitHub repo is private and the GitHub account has no valid
+# payment method, so Actions usage is blocked once the monthly quota is spent.
+# GitLab.com Free gives 400 compute minutes per month per top-level group, no card
+# required, private repositories allowed. A full build here is roughly 12-18
+# minutes (SDK/NDK download + two cargo targets + gradle), so ~25 builds a month.
+#
+# Usage: push this repo to a GitLab project. The pipeline runs on push to main.
+
+image: ubuntu:24.04
+
+variables:
+  ANDROID_SDK_ROOT: /opt/android-sdk
+  ANDROID_API: "34"
+  ANDROID_BUILD_TOOLS: "34.0.0"
+  ANDROID_NDK_VERSION: "26.3.11579264"
+  GRADLE_VERSION: "8.7"
+  DEBIAN_FRONTEND: noninteractive
+  # Keep gradle and cargo caches inside the project dir so the GitLab cache picks them up.
+  GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle-cache"
+  CARGO_HOME: "$CI_PROJECT_DIR/.cargo-cache"
+
+stages:
+  - build
+
+build_apk:
+  stage: build
+  timeout: 45m
+  cache:
+    key: "m1ca-ci-v1"
+    paths:
+      - .gradle-cache/
+      - .cargo-cache/registry/
+      - android-sdk-ndk/
+  script:
+    - export PATH="$CARGO_HOME/bin:$PATH"
+    - apt-get update -qq
+    - apt-get install -y -qq openjdk-17-jdk-headless curl unzip git build-essential
+    - |
+      set -euo pipefail
+      # --- Android SDK + NDK -------------------------------------------------
+      SDK="$ANDROID_SDK_ROOT"
+      mkdir -p "$SDK/cmdline-tools"
+      if [ ! -d "$SDK/cmdline-tools/latest" ]; then
+        curl -sSfL -o /tmp/cmdtools.zip \
+          https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+        unzip -q /tmp/cmdtools.zip -d "$SDK/cmdline-tools"
+        mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+      fi
+      export ANDROID_HOME="$SDK"
+      SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
+      yes | "$SDKMGR" --licenses > /dev/null || true
+      "$SDKMGR" --install "platforms;android-$ANDROID_API" \
+        "build-tools;$ANDROID_BUILD_TOOLS" \
+        "platform-tools" \
+        "ndk;$ANDROID_NDK_VERSION"
+    - |
+      set -euo pipefail
+      # --- Rust + cross compile ---------------------------------------------
+      curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal
+      export PATH="$CARGO_HOME/bin:$PATH"
+      rustup target add aarch64-linux-android armv7-linux-androideabi
+      cd rust/m1ca-core
+      cargo test
+      BIN="$ANDROID_SDK_ROOT/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
+      export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android26-clang"
+      export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$BIN/armv7a-linux-androideabi26-clang"
+      export CC_aarch64_linux_android="$BIN/aarch64-linux-android26-clang"
+      export CC_armv7_linux_androideabi="$BIN/armv7a-linux-androideabi26-clang"
+      export AR_aarch64_linux_android="$BIN/llvm-ar"
+      export AR_armv7_linux_androideabi="$BIN/llvm-ar"
+      cargo build --release --features jni-bridge --target aarch64-linux-android
+      cargo build --release --features jni-bridge --target armv7-linux-androideabi
+      cd ../..
+      mkdir -p app/src/main/jniLibs/arm64-v8a app/src/main/jniLibs/armeabi-v7a
+      cp rust/m1ca-core/target/aarch64-linux-android/release/libm1ca_core.so app/src/main/jniLibs/arm64-v8a/
+      cp rust/m1ca-core/target/armv7-linux-androideabi/release/libm1ca_core.so app/src/main/jniLibs/armeabi-v7a/
+      ls -lh app/src/main/jniLibs/*/libm1ca_core.so
+    - |
+      set -euo pipefail
+      # --- Privacy gate (same rule as the GitHub workflow) -------------------
+      ALLOWED_FILE=$(mktemp)
+      cat > "$ALLOWED_FILE" <<'EOF'
+      app/src/main/java/com/m1ca/browser/privacy/BlocklistUpdater.kt
+      app/src/main/java/com/m1ca/browser/download/TurboDownloadManager.kt
+      app/src/main/java/com/m1ca/browser/data/LiveFeedsEngine.kt
+      app/src/main/java/com/m1ca/browser/ai/M1caAiEngine.kt
+      EOF
+      FOUND=$(grep -rlE '\.openConnection\(|HttpURLConnection\(' app/src/main/java --include='*.kt' | sort || true)
+      UNEXPECTED=$(comm -23 <(printf '%s\n' "$FOUND" | sort) <(sort "$ALLOWED_FILE") | sed '/^$/d')
+      if [ -n "$UNEXPECTED" ]; then
+        echo "Network code outside the RequestGate architecture:"
+        echo "$UNEXPECTED"
+        exit 1
+      fi
+      echo "privacy gate: $(printf '%s\n' "$FOUND" | grep -c .) sanctioned call sites"
+    - |
+      set -euo pipefail
+      # --- Gradle ------------------------------------------------------------
+      if [ ! -d "/opt/gradle-$GRADLE_VERSION" ]; then
+        curl -sSfL -o /tmp/gradle.zip \
+          "https://services.gradle.org/distributions/gradle-$GRADLE_VERSION-bin.zip"
+        unzip -q /tmp/gradle.zip -d /opt
+      fi
+      export PATH="/opt/gradle-$GRADLE_VERSION/bin:$PATH"
+      gradle :app:testDebugUnitTest :app:assembleRelease --no-daemon --stacktrace \
+        -Pvname="${VNAME:-1.0.0}" -Pvcode="${VCODE:-1}"
+      cp "$(ls app/build/outputs/apk/release/*.apk | head -1)" "m1ca-ci.apk"
+      ls -lh m1ca-ci.apk
+  artifacts:
+    paths:
+      - m1ca-ci.apk
+    expire_in: 2 weeks
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_PIPELINE_SOURCE == "web"
