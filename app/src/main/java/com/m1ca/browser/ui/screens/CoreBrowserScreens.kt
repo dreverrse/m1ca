@@ -49,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -975,6 +976,44 @@ fun BrowserViewScreen(
             }
         }
 
+        if (controller.loginSuggestions.isNotEmpty() && tab != null && !tab.isHome) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 3.dp)
+                    .clip(RoundedCornerShape(M1caRadius.capsule))
+                    .background(M1caColors.ElevatedSurface)
+                    .border(0.75.dp, M1caColors.SkyBlueBorder, RoundedCornerShape(M1caRadius.capsule))
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                IconsaxIcon(IconsaxGlyph.LOCK, 14.dp, M1caColors.SkyBlue)
+                Text(
+                    text = "Fill:",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = M1caColors.TextSecondary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                )
+                controller.loginSuggestions.forEach { cred ->
+                    GlassCapsule(
+                        selected = true,
+                        onClick = { controller.fillSavedLogin(cred) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = cred.username.ifBlank { cred.host },
+                            style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.OnWhite),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
         // Webpage viewport sits strictly below the top bar so top inputs (like Google Search) are NEVER occluded!
         Box(
             modifier = Modifier
@@ -1012,11 +1051,15 @@ fun BrowserViewScreen(
                     }
                 }
             } else {
-                WebViewHostBox(
-                    webView = tab.webView,
-                    onAttached = { tab.flushDeferredLoadIfAttached() },
-                    modifier = Modifier.fillMaxSize()
-                )
+                // Key on tab.id + tab.webView so thawed background tabs always mount their fresh WebView!
+                val currentWebView = tab.webView
+                key(tab.id, currentWebView) {
+                    WebViewHostBox(
+                        webView = currentWebView,
+                        onAttached = { tab.flushDeferredLoadIfAttached() },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
 
             if (tab != null && !tab.isHome && tab.progress in 1..25) {
@@ -1227,14 +1270,24 @@ fun SplitViewScreen(
             paneUrlInput = topTab?.url.orEmpty(); editingPane = 1
         }
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            if (topTab != null) WebViewHostBox(topTab.webView, onAttached = { topTab.flushDeferredLoadIfAttached() }, modifier = Modifier.fillMaxSize())
+            if (topTab != null) {
+                val topWv = topTab.webView
+                key(topTab.id, topWv) {
+                    WebViewHostBox(topWv, onAttached = { topTab.flushDeferredLoadIfAttached() }, modifier = Modifier.fillMaxSize())
+                }
+            }
         }
         Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(M1caColors.GlassBorderStrong))
         SplitPaneBar("Pane 2", bottomTab?.currentHost ?: bottomTab?.url.orEmpty()) {
             paneUrlInput = bottomTab?.url.orEmpty(); editingPane = 2
         }
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            if (bottomTab != null) WebViewHostBox(bottomTab.webView, onAttached = { bottomTab.flushDeferredLoadIfAttached() }, modifier = Modifier.fillMaxSize())
+            if (bottomTab != null) {
+                val bottomWv = bottomTab.webView
+                key(bottomTab.id, bottomWv) {
+                    WebViewHostBox(bottomWv, onAttached = { bottomTab.flushDeferredLoadIfAttached() }, modifier = Modifier.fillMaxSize())
+                }
+            }
         }
     }
 
@@ -1466,12 +1519,15 @@ fun TabManagerScreen(
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
             gridItemsIndexed(visibleTabs, key = { _, pair -> pair.second.id }) { _, (realIdx, tab) ->
+                val displayTitle = if (tab.isHome) "New Tab" else (if (tab.frozen) tab.frozenTitle else tab.title).ifBlank { tab.currentHost ?: "Tab" }
+                val displayUrl = if (tab.frozen) (tab.frozenUrl ?: tab.url) else tab.url
                 ChromeStyleTabCard(
-                    title = if (tab.isHome) "New Tab" else tab.title.ifBlank { tab.currentHost ?: "Tab" },
-                    host = if (tab.isHome) "Start Page" else (tab.currentHost ?: tab.url),
-                    url = tab.url,
+                    title = displayTitle,
+                    host = if (tab.isHome) "Start Page" else (tab.currentHost ?: displayUrl),
+                    url = displayUrl,
                     spaceName = tab.space.label,
                     isHome = tab.isHome,
+                    isFrozen = tab.frozen,
                     isActive = realIdx == controller.activeTabIndex,
                     isHttps = tab.isHttps,
                     blockedCount = tab.blockedCount,
@@ -1503,6 +1559,7 @@ private fun ChromeStyleTabCard(
     url: String,
     spaceName: String,
     isHome: Boolean,
+    isFrozen: Boolean,
     isActive: Boolean,
     isHttps: Boolean,
     blockedCount: Int,
@@ -1641,10 +1698,10 @@ private fun ChromeStyleTabCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "$spaceName • #$identitySalt",
+                    text = if (isFrozen) "Sleeping • $spaceName" else "$spaceName • #$identitySalt",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = JetBrainsMonoFamily,
-                        color = M1caColors.TextMuted
+                        color = if (isFrozen) M1caColors.SkyBlue else M1caColors.TextMuted
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

@@ -195,8 +195,6 @@ Limits: IPv4 DNS packets only (the tun advertises an IPv4 resolver, so that is w
 
 **Tab freezing:** background tabs beyond 4 live WebViews are destroyed (`tab.frozen = true`, URL kept) and rebuilt on `selectTab` via `thawTab()`. `BrowserTabItem.webView` is now `var`; UI must render from the tab's current `webView` each recomposition (not cache the old reference).
 
-**Frontend wired — Antigravity:** (fill in after UI lands)
-
 **Frontend wired — Antigravity:**
 - **Multimodal AI (§6)**: `AiChatScreen` now reads/compresses images & binary attachments asynchronously up to `M1caAiEngine.MAX_ATTACHMENT_BYTES` (4 MB) and dispatches via `controller.sendAiChatWithAttachment(...)` for OpenAI/Claude/Gemini/Hermes Vision while preserving text extraction for source/text files.
 - **DevTools CDP (§7)**: `PageXRayScreen` → `DevTools` tab wires `enableDevTools`, `devToolsDomTree`, `devToolsComputedStyle` (filterable), `devToolsEvaluate` (CDP Runtime REPL with Page JS fallback), and `devToolsNetworkCookies`, with strict `disableDevTools()` cleanup on tab switch and `DisposableEffect.onDispose`.
@@ -206,6 +204,10 @@ Limits: IPv4 DNS packets only (the tun advertises an IPv4 resolver, so that is w
   - `M1caApp` renders the `controller.videoOffer` download modal (`acceptVideoOffer` → opens Downloads, `dismissVideoOffer` → Not Now) with `.m3u8`/`.mpd` playlist caveat.
   - `DownloadsScreen` (`TurboDownloadCard`) displays an **"Install APK"** action for `.apk` downloads backed by `TurboDownloadManager.openFile` (`FileProvider` + installer).
   - `SettingsScreen` & `PrivacyDashboardScreen` reflect saved logins & restored open tabs status alongside `autoWipeOnBackground`.
+- **Per-Site Permissions, Encrypted Saved Logins & Tab Freezing (§10)**:
+  - `M1caApp` renders `controller.permissionPrompt` with Android runtime permission launcher (`CAMERA`, `RECORD_AUDIO`, `ACCESS_FINE/COARSE_LOCATION`) before calling `allowPermissionPrompt(remember)` / `denyPermissionPrompt(remember)`, plus per-host management in `WebsitePermissionsScreen`.
+  - `M1caApp` renders `controller.pendingSaveLogin` modal (`savePendingLogin`), `BrowserViewScreen` shows a non-overlapping `controller.loginSuggestions` autofill bar (`fillSavedLogin`), and `SettingsScreen` provides a **Saved Logins (AES-256)** manager (`CredentialStore.all`, reveal/copy/delete via `deleteSavedLogin`).
+  - `BrowserViewScreen` keys `WebViewHostBox` on `(tab.id, tab.webView)` so thawed tabs always mount their live WebView, and `ChromeStyleTabCard` shows `"Sleeping"` status for frozen background tabs.
 
 ---
 

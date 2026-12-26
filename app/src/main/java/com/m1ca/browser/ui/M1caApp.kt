@@ -1,10 +1,16 @@
 package com.m1ca.browser.ui
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.view.ViewGroup
+import android.webkit.PermissionRequest
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -49,11 +55,13 @@ import com.m1ca.browser.design.IconsaxGlyph
 import com.m1ca.browser.design.JetBrainsMonoFamily
 import com.m1ca.browser.design.M1caColors
 import com.m1ca.browser.design.M1caTheme
+import com.m1ca.browser.privacy.SitePermissions
 import com.m1ca.browser.privacy.UrlSanitizer
 import com.m1ca.browser.ui.components.FloatingNavigation
 import com.m1ca.browser.ui.components.GlassButton
 import com.m1ca.browser.ui.components.GlassButtonVariant
 import com.m1ca.browser.ui.components.GlassModal
+import com.m1ca.browser.ui.components.GlassToggle
 import com.m1ca.browser.ui.components.M1caNavTab
 import com.m1ca.browser.ui.navigation.M1caScreen
 import com.m1ca.browser.ui.screens.AdBlockSettingsScreen
@@ -412,6 +420,150 @@ fun M1caApp(
                             },
                             modifier = Modifier.weight(1f),
                             glyph = IconsaxGlyph.DOWNLOAD,
+                            variant = GlassButtonVariant.PrimaryWhite
+                        )
+                    }
+                }
+            }
+
+            // Per-Site Permission Prompt Modal (Camera / Microphone / Location) with Android runtime permission request
+            val permPrompt = controller.permissionPrompt
+            var permRememberChoice by remember(permPrompt) { mutableStateOf(true) }
+            val runtimePermLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestMultiplePermissions()
+            ) { results ->
+                val cur = controller.permissionPrompt ?: return@rememberLauncherForActivityResult
+                val granted = if (cur.resource == SitePermissions.Resource.LOCATION) {
+                    results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                        results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+                } else {
+                    results.values.isNotEmpty() && results.values.all { it }
+                }
+                if (granted) {
+                    controller.allowPermissionPrompt(remember = permRememberChoice)
+                } else {
+                    controller.denyPermissionPrompt(remember = false)
+                }
+            }
+            if (permPrompt != null) {
+                val neededAndroidPerms = remember(permPrompt) {
+                    buildSet {
+                        when (permPrompt.resource) {
+                            SitePermissions.Resource.CAMERA -> add(Manifest.permission.CAMERA)
+                            SitePermissions.Resource.MICROPHONE -> add(Manifest.permission.RECORD_AUDIO)
+                            SitePermissions.Resource.LOCATION -> {
+                                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                            }
+                        }
+                        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE in permPrompt.webResources) {
+                            add(Manifest.permission.CAMERA)
+                        }
+                        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE in permPrompt.webResources) {
+                            add(Manifest.permission.RECORD_AUDIO)
+                        }
+                    }.toList()
+                }
+                val permTitle = when (permPrompt.resource) {
+                    SitePermissions.Resource.CAMERA -> "Allow Camera?"
+                    SitePermissions.Resource.MICROPHONE -> "Allow Microphone?"
+                    SitePermissions.Resource.LOCATION -> "Allow Location?"
+                }
+                val permDesc = when (permPrompt.resource) {
+                    SitePermissions.Resource.CAMERA -> "${permPrompt.host} wants to use your camera."
+                    SitePermissions.Resource.MICROPHONE -> "${permPrompt.host} wants to use your microphone."
+                    SitePermissions.Resource.LOCATION -> "${permPrompt.host} wants to know your location."
+                }
+                GlassModal(
+                    title = permTitle,
+                    subtitle = permDesc,
+                    onDismiss = { controller.denyPermissionPrompt(remember = false) }
+                ) {
+                    GlassToggle(
+                        checked = permRememberChoice,
+                        onCheckedChange = { permRememberChoice = it },
+                        title = "Remember for ${permPrompt.host}",
+                        subtitle = "Manage anytime in Settings → Website Permissions"
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GlassButton(
+                            text = "Deny",
+                            onClick = { controller.denyPermissionPrompt(remember = permRememberChoice) },
+                            modifier = Modifier.weight(1f),
+                            variant = GlassButtonVariant.SecondaryGlass
+                        )
+                        GlassButton(
+                            text = "Allow",
+                            onClick = {
+                                val missing = neededAndroidPerms.filter {
+                                    ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+                                }
+                                val hasLocationAlready = permPrompt.resource == SitePermissions.Resource.LOCATION && (
+                                    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                                        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                    )
+                                if (missing.isEmpty() || hasLocationAlready) {
+                                    controller.allowPermissionPrompt(remember = permRememberChoice)
+                                } else {
+                                    runtimePermLauncher.launch(missing.toTypedArray())
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            glyph = IconsaxGlyph.TICK_CIRCLE,
+                            variant = GlassButtonVariant.PrimaryWhite
+                        )
+                    }
+                }
+            }
+
+            // Encrypted Saved Login Capture Modal (AndroidKeyStore AES-256-GCM)
+            val pendingLogin = controller.pendingSaveLogin
+            if (pendingLogin != null) {
+                var revealPass by remember(pendingLogin) { mutableStateOf(false) }
+                GlassModal(
+                    title = "Save Login?",
+                    subtitle = "Encrypted locally with AndroidKeyStore AES-256-GCM for ${pendingLogin.host}.",
+                    onDismiss = { controller.savePendingLogin(false) }
+                ) {
+                    Text(
+                        text = "Account: ${pendingLogin.username.ifBlank { "(no username)" }}",
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (revealPass) pendingLogin.password else "•".repeat(pendingLogin.password.length.coerceIn(6, 16)),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        GlassButton(
+                            text = if (revealPass) "Hide" else "Show",
+                            onClick = { revealPass = !revealPass },
+                            variant = GlassButtonVariant.SecondaryGlass
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GlassButton(
+                            text = "Not Now",
+                            onClick = { controller.savePendingLogin(false) },
+                            modifier = Modifier.weight(1f),
+                            variant = GlassButtonVariant.SecondaryGlass
+                        )
+                        GlassButton(
+                            text = "Save",
+                            onClick = { controller.savePendingLogin(true) },
+                            modifier = Modifier.weight(1f),
+                            glyph = IconsaxGlyph.LOCK,
                             variant = GlassButtonVariant.PrimaryWhite
                         )
                     }

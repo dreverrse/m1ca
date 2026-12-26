@@ -60,9 +60,11 @@ import com.m1ca.browser.design.SearchEngineBadge
 import com.m1ca.browser.nativecore.M1caRustCore
 import com.m1ca.browser.privacy.AdBlockEngine
 import com.m1ca.browser.privacy.AuditLog
+import com.m1ca.browser.privacy.CredentialStore
 import com.m1ca.browser.privacy.PageDryRun
 import com.m1ca.browser.privacy.RequestGate
 import com.m1ca.browser.privacy.SearchEngine
+import com.m1ca.browser.privacy.SitePermissions
 import com.m1ca.browser.ui.components.GlassButton
 import com.m1ca.browser.ui.components.GlassButtonVariant
 import com.m1ca.browser.ui.components.GlassCapsule
@@ -458,7 +460,9 @@ fun WebsitePermissionsScreen(
     var autoplay by remember(rev) { mutableStateOf(cfg.blockAutoplay) }
     var desktop by remember(rev) { mutableStateOf(cfg.desktopMode) }
     var smartDark by remember(rev) { mutableStateOf(cfg.smartWebDarkMode) }
+    var permTick by remember { mutableIntStateOf(0) }
     val httpHosts = remember(rev) { cfg.sessionAllowedHttpHosts.sorted() }
+    val activeHost = controller.activeTab?.takeIf { !it.isHome }?.currentHost.orEmpty().removePrefix("www.")
 
     Column(
         modifier = Modifier
@@ -468,7 +472,80 @@ fun WebsitePermissionsScreen(
             .padding(horizontal = M1caSpacing.lg)
             .padding(bottom = 28.dp)
     ) {
-        SubPageHeader("Website Permissions", "Strict sandbox defaults for all sites", onBack)
+        SubPageHeader("Website Permissions", "Per-site camera, mic, location & sandbox defaults", onBack)
+
+        if (activeHost.isNotBlank()) {
+            GlassCard(highlighted = true) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("CURRENT SITE PERMISSIONS", style = MaterialTheme.typography.labelSmall)
+                        Text(activeHost, style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMonoFamily), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    GlassCapsule(
+                        selected = false,
+                        onClick = {
+                            controller.resetSitePermissions(activeHost)
+                            permTick++
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text("Reset", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Danger))
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                listOf(
+                    SitePermissions.Resource.CAMERA to "Camera",
+                    SitePermissions.Resource.MICROPHONE to "Microphone",
+                    SitePermissions.Resource.LOCATION to "Location"
+                ).forEach { (res, label) ->
+                    val state = remember(activeHost, permTick) { controller.sitePermission(activeHost, res) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(label, style = MaterialTheme.typography.bodyMedium.copy(color = M1caColors.TextPrimary))
+                            Text(
+                                text = when (state) {
+                                    SitePermissions.State.ALLOW -> "Allowed"
+                                    SitePermissions.State.DENY -> "Denied"
+                                    SitePermissions.State.ASK -> "Ask each time"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = when (state) {
+                                        SitePermissions.State.ALLOW -> M1caColors.Emerald
+                                        SitePermissions.State.DENY -> M1caColors.Danger
+                                        SitePermissions.State.ASK -> M1caColors.TextMuted
+                                    }
+                                )
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            GlassCapsule(
+                                selected = state == SitePermissions.State.ALLOW,
+                                onClick = { controller.setSitePermission(activeHost, res, true); permTick++ },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text("Allow", style = MaterialTheme.typography.labelSmall.copy(color = if (state == SitePermissions.State.ALLOW) M1caColors.OnWhite else M1caColors.TextPrimary))
+                            }
+                            GlassCapsule(
+                                selected = state == SitePermissions.State.DENY,
+                                onClick = { controller.setSitePermission(activeHost, res, false); permTick++ },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text("Deny", style = MaterialTheme.typography.labelSmall.copy(color = if (state == SitePermissions.State.DENY) M1caColors.OnWhite else M1caColors.Danger))
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
 
         GlassCard {
             GlassToggle(js, { js = it; cfg.javaScriptEnabled = it; controller.applyPrivacySettings(true) }, title = "JavaScript Execution", subtitle = "Disable for ultra-light & max security")
@@ -483,8 +560,7 @@ fun WebsitePermissionsScreen(
         GlassCard {
             Text("OS-Locked Defenses", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(6.dp))
-            LockedRow("Geolocation", "Denied")
-            LockedRow("Camera & Microphone", "Denied")
+            LockedRow("Camera, Mic & Location", "Per-Site Prompt")
             LockedRow("Local file:// Access", "Disabled")
             LockedRow("X-Requested-With Header", "Stripped")
             LockedRow("WebView Metrics (UMA)", "Opted Out")
@@ -537,6 +613,9 @@ fun SettingsScreen(
     var showCityModal by remember { mutableStateOf(false) }
     var showAiModal by remember { mutableStateOf(false) }
     var showDnsModal by remember { mutableStateOf(false) }
+    var showLoginsModal by remember { mutableStateOf(false) }
+    var loginsTick by remember { mutableIntStateOf(0) }
+    val savedLogins = remember(loginsTick, showLoginsModal) { CredentialStore.all(context) }
     var smartDark by remember(rev) { mutableStateOf(cfg.smartWebDarkMode) }
     var bionicDefault by remember(rev) { mutableStateOf(cfg.bionicReadingEnabled) }
 
@@ -676,7 +755,13 @@ fun SettingsScreen(
                 onNavigate(M1caScreen.ADBLOCK_SETTINGS)
             }
             IosDivider()
-            IosGroupRow("Website Permissions", "JS, Cookies, Pop-ups & Desktop", IconsaxGlyph.LOCK) {
+            IosGroupRow(
+                "Saved Logins (AES-256)",
+                if (savedLogins.isEmpty()) "Encrypted locally in AndroidKeyStore" else "${savedLogins.size} saved account(s) • Autofill ready",
+                IconsaxGlyph.LOCK
+            ) { showLoginsModal = true }
+            IosDivider()
+            IosGroupRow("Website Permissions", "Camera, Mic, Location, JS & Cookies", IconsaxGlyph.LOCK) {
                 onNavigate(M1caScreen.WEBSITE_PERMISSIONS)
             }
         }
@@ -966,6 +1051,72 @@ fun SettingsScreen(
                     showDnsModal = false
                 }, Modifier.weight(1f), variant = GlassButtonVariant.PrimaryWhite)
             }
+        }
+    }
+
+    if (showLoginsModal) {
+        var revealedKey by remember { mutableStateOf<String?>(null) }
+        GlassModal(
+            title = "Saved Logins",
+            subtitle = "Encrypted with AndroidKeyStore AES-256-GCM. Never synced to any cloud.",
+            onDismiss = { showLoginsModal = false }
+        ) {
+            if (savedLogins.isEmpty()) {
+                Text(
+                    "No saved logins yet. Sign in on any site and tap Save when m1ca offers to remember your credentials.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            } else {
+                savedLogins.forEachIndexed { idx, cred ->
+                    val rowKey = "${cred.host}|${cred.username}"
+                    val revealed = revealedKey == rowKey
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(cred.host, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(cred.username.ifBlank { "(account)" }, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                text = if (revealed) cred.password else "•".repeat(cred.password.length.coerceIn(6, 14)),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.SkyBlue),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconsaxIcon(
+                                glyph = if (revealed) IconsaxGlyph.EYE_SLASH else IconsaxGlyph.EYE,
+                                size = 16.dp,
+                                tint = M1caColors.TextSecondary,
+                                modifier = Modifier.clickable { revealedKey = if (revealed) null else rowKey }
+                            )
+                            IconsaxIcon(
+                                glyph = IconsaxGlyph.COPY,
+                                size = 15.dp,
+                                tint = M1caColors.TextSecondary,
+                                modifier = Modifier.clickable {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("Password", cred.password))
+                                }
+                            )
+                            IconsaxIcon(
+                                glyph = IconsaxGlyph.TRASH,
+                                size = 16.dp,
+                                tint = M1caColors.Danger,
+                                modifier = Modifier.clickable {
+                                    controller.deleteSavedLogin(cred.host, cred.username)
+                                    loginsTick++
+                                }
+                            )
+                        }
+                    }
+                    if (idx != savedLogins.lastIndex) IosDivider()
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            GlassButton("Done", { showLoginsModal = false }, Modifier.fillMaxWidth(), variant = GlassButtonVariant.PrimaryWhite)
         }
     }
 }
