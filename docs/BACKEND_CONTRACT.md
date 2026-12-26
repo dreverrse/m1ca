@@ -171,10 +171,11 @@ Limits: IPv4 DNS packets only (the tun advertises an IPv4 resolver, so that is w
 - **Multimodal AI (§6)**: `AiChatScreen` now reads/compresses images & binary attachments asynchronously up to `M1caAiEngine.MAX_ATTACHMENT_BYTES` (4 MB) and dispatches via `controller.sendAiChatWithAttachment(...)` for OpenAI/Claude/Gemini/Hermes Vision while preserving text extraction for source/text files.
 - **DevTools CDP (§7)**: `PageXRayScreen` → `DevTools` tab wires `enableDevTools`, `devToolsDomTree`, `devToolsComputedStyle` (filterable), `devToolsEvaluate` (CDP Runtime REPL with Page JS fallback), and `devToolsNetworkCookies`, with strict `disableDevTools()` cleanup on tab switch and `DisposableEffect.onDispose`.
 - **Streaming Ad Shield (§5)**: `PageXRayScreen` reads `StreamAdShield.READ_COUNT_JS` (`window.__m1caAdBlocked`) and displays live YouTube/HLS shield status alongside `AdBlockSettingsScreen`.
+- **Built-in DoH DNS Tunnel (§8)**: `SettingsScreen` & `PrivacyDashboardScreen` now wire `controller.dohDnsConsentIntent()` (via `ActivityResultContracts.StartActivityForResult`), `controller.startDohDns()`, `controller.stopDohDns()`, and live `controller.isDohDnsActive()` status.
 
 ---
 
-## 8. Requested Backend Capabilities (Frontend → Hermes)
+## 9. Pending Backend Capabilities (Frontend → Hermes)
 
 1. **Persistent Login Sessions (`config.keepSessionOnExit: Boolean`, default `false` or user-toggled)**:
    - Users want an optional **Save Session** mode so logged-in accounts (e.g. Google) stay signed in across app restarts.
@@ -182,6 +183,5 @@ Limits: IPv4 DNS packets only (the tun advertises an IPv4 resolver, so that is w
      - `M1caBrowserController.destroyAllOnExit()` should preserve WebView cookies & site storage (skip `SessionSandbox.wipeDeep` on normal exit; explicit **"Burn Session"** still wipes everything!).
      - `TabIdentity` should either persist active cookies cleanly or opt out of `removeAllCookies()` when `keepSessionOnExit` is on, so Google login cookies aren't dropped between tabs/restarts.
    - Frontend will wire a toggle in **Settings → Privacy & Shield** as soon as `config.keepSessionOnExit` exists on `PrivacyConfig`.
-2. **Custom DNS / DoH Backend (`config.customDnsHost: String` / `DnsProbe`)**:
-   - Frontend already ships a **Custom DNS** picker in Settings (presets: Cloudflare `one.one.one.one`, Google `dns.google`, Quad9 `dns.quad9.net`, AdGuard `dns.adguard-dns.com`, NextDNS, or custom hostname) with 1-tap Copy & Open Android Private DNS.
-   - Optional Hermes enhancement: expose `config.customDnsHost` / `config.customDohUrl` so `DnsProbe` (and any future DoH resolver) uses the user's chosen custom DNS directly.
+2. **Custom DoH Endpoint in `DohDnsService` (`config.customDohUrl: String`)**:
+   - Currently `DohDnsService` uses `dns.google` + `cloudflare-dns.com` fallback. Optionally expose `config.customDohUrl` so users can route `DohDnsService` through Quad9 / AdGuard / NextDNS DoH endpoints too.

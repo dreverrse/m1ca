@@ -1,10 +1,13 @@
 package com.m1ca.browser.ui.screens
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,10 +32,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +71,8 @@ import com.m1ca.browser.ui.components.GlassModal
 import com.m1ca.browser.ui.components.GlassToggle
 import com.m1ca.browser.ui.components.PrivacyStatusCard
 import com.m1ca.browser.ui.navigation.M1caScreen
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 @Composable
@@ -75,6 +82,7 @@ fun PrivacyDashboardScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val rev = controller.configRevision
     val cfg = controller.config
     var adBlock by remember(rev) { mutableStateOf(cfg.adBlockEnabled) }
@@ -83,6 +91,7 @@ fun PrivacyDashboardScreen(
     var antiShot by remember(rev) { mutableStateOf(cfg.antiScreenshot) }
     var wipeOnBg by remember(rev) { mutableStateOf(cfg.autoWipeOnBackground) }
     var strictChecksum by remember(rev) { mutableStateOf(cfg.requireDownloadChecksum) }
+    var dohActive by remember { mutableStateOf(controller.isDohDnsActive()) }
     var idleMinutes by remember(rev) { mutableIntStateOf(cfg.idleWipeMinutes) }
     var showAuditModal by remember { mutableStateOf(false) }
     var confirmBurn by remember { mutableStateOf(false) }
@@ -90,6 +99,31 @@ fun PrivacyDashboardScreen(
     var isDryRunning by remember { mutableStateOf(false) }
     var dryRunReport by remember { mutableStateOf<PageDryRun.Report?>(null) }
     val chainCheck = remember(rev, controller.sessionAdsBlocked) { AuditLog.verifyChain() }
+
+    fun syncDohStateSoon() {
+        scope.launch {
+            repeat(5) {
+                delay(220)
+                dohActive = controller.isDohDnsActive()
+            }
+        }
+    }
+
+    val vpnConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            controller.startDohDns()
+            dohActive = true
+            syncDohStateSoon()
+        } else {
+            dohActive = controller.isDohDnsActive()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        dohActive = controller.isDohDnsActive()
+    }
 
     Column(
         modifier = Modifier
@@ -123,6 +157,27 @@ fun PrivacyDashboardScreen(
 
         Spacer(Modifier.height(14.dp))
         GlassCard {
+            GlassToggle(
+                checked = dohActive,
+                onCheckedChange = { wantOn ->
+                    if (wantOn) {
+                        val consent = controller.dohDnsConsentIntent()
+                        if (consent != null) {
+                            vpnConsentLauncher.launch(consent)
+                        } else {
+                            controller.startDohDns()
+                            dohActive = true
+                            syncDohStateSoon()
+                        }
+                    } else {
+                        controller.stopDohDns()
+                        dohActive = false
+                        syncDohStateSoon()
+                    }
+                },
+                title = "Built-in DoH DNS Tunnel",
+                subtitle = if (dohActive) "Active • dns.google / Cloudflare (m1ca only)" else "Encrypted DNS-only VPN to bypass ISP blocks"
+            )
             GlassToggle(adBlock, { adBlock = it; cfg.adBlockEnabled = it; controller.applyPrivacySettings(true) }, title = "Ad & Tracker Blocker", subtitle = "Rust-accelerated network blocker")
             GlassToggle(httpsOnly, { httpsOnly = it; cfg.httpsOnly = it; controller.applyPrivacySettings(true) }, title = "HTTPS-Only Mode", subtitle = "Upgrade HTTP & block insecure subresources")
             GlassToggle(antiFp, { antiFp = it; cfg.antiFingerprint = it; controller.applyPrivacySettings(true) }, title = "Anti-Fingerprinting & Anti-WebRTC", subtitle = "Reduced UA, Canvas/WebGL noise & IP shield")
@@ -464,12 +519,14 @@ fun SettingsScreen(
     onNavigate: (M1caScreen) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val rev = controller.configRevision
     val cfg = controller.config
     val activeProvider = remember(rev) { AiProvider.fromName(cfg.aiProvider) }
     val uiPrefs = remember(context) { context.getSharedPreferences("m1ca_ui_prefs", Context.MODE_PRIVATE) }
     var customDnsName by remember { mutableStateOf(uiPrefs.getString("custom_dns_name", "System Default") ?: "System Default") }
     var customDnsHost by remember { mutableStateOf(uiPrefs.getString("custom_dns_host", "") ?: "") }
+    var dohActive by remember { mutableStateOf(controller.isDohDnsActive()) }
     var showEngineModal by remember { mutableStateOf(false) }
     var showThreadsModal by remember { mutableStateOf(false) }
     var showCityModal by remember { mutableStateOf(false) }
@@ -477,6 +534,31 @@ fun SettingsScreen(
     var showDnsModal by remember { mutableStateOf(false) }
     var smartDark by remember(rev) { mutableStateOf(cfg.smartWebDarkMode) }
     var bionicDefault by remember(rev) { mutableStateOf(cfg.bionicReadingEnabled) }
+
+    fun syncSettingsDohSoon() {
+        scope.launch {
+            repeat(5) {
+                delay(220)
+                dohActive = controller.isDohDnsActive()
+            }
+        }
+    }
+
+    val settingsVpnLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            controller.startDohDns()
+            dohActive = true
+            syncSettingsDohSoon()
+        } else {
+            dohActive = controller.isDohDnsActive()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        dohActive = controller.isDohDnsActive()
+    }
 
     Column(
         modifier = Modifier
@@ -549,9 +631,31 @@ fun SettingsScreen(
         Text("PRIVACY & SHIELD", style = MaterialTheme.typography.labelSmall)
         Spacer(Modifier.height(8.dp))
         GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp)) {
+            GlassToggle(
+                checked = dohActive,
+                onCheckedChange = { wantOn ->
+                    if (wantOn) {
+                        val consent = controller.dohDnsConsentIntent()
+                        if (consent != null) {
+                            settingsVpnLauncher.launch(consent)
+                        } else {
+                            controller.startDohDns()
+                            dohActive = true
+                            syncSettingsDohSoon()
+                        }
+                    } else {
+                        controller.stopDohDns()
+                        dohActive = false
+                        syncSettingsDohSoon()
+                    }
+                },
+                title = "Built-in DoH DNS",
+                subtitle = if (dohActive) "Active • dns.google / Cloudflare (m1ca only)" else "Bypass ISP blocks (.show, DDG) via DNS-only VPN"
+            )
+            IosDivider()
             IosGroupRow(
-                "Custom DNS (Private DNS / DoH)",
-                if (customDnsHost.isNotBlank()) "$customDnsName • $customDnsHost" else "System Default — bypass ISP blocks (.show, DDG)",
+                "Custom Private DNS",
+                if (customDnsHost.isNotBlank()) "$customDnsName • $customDnsHost" else "System Private DNS presets & custom hostname",
                 IconsaxGlyph.GLOBAL
             ) { showDnsModal = true }
             IosDivider()

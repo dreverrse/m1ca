@@ -490,7 +490,20 @@ fun HomeScreen(
                     Text("Auto Detect (Recommended)", style = MaterialTheme.typography.titleMedium)
                     Text("Current: ${weather.city} • ${weather.temperatureC}°C", style = MaterialTheme.typography.labelSmall)
                 }
-                if (isAuto) IconsaxIcon(IconsaxGlyph.TICK_CIRCLE, 18.dp, M1caColors.Emerald)
+                if (isAuto) {
+                    GlassCapsule(
+                        selected = false,
+                        onClick = {
+                            controller.setWeatherCity(LiveFeedsEngine.AUTO_CITY)
+                            showCityModal = false
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text("Refresh", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlue))
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    IconsaxIcon(IconsaxGlyph.TICK_CIRCLE, 18.dp, M1caColors.Emerald)
+                }
             }
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(M1caColors.Divider))
             LiveFeedsEngine.CITY_PRESETS.forEach { preset ->
