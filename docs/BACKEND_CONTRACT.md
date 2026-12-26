@@ -176,6 +176,27 @@ Limits: IPv4 DNS packets only (the tun advertises an IPv4 resolver, so that is w
 - **Video download offer.** `controller.videoOffer: VideoOffer?(url, host, title)` becomes non-null when a `.mp4/.m3u8/.webm/.mpd/.mov` URL is spotted — either in the DOM via `VideoDetector.scanJs()` or from a subresource request in `shouldInterceptRequest`. UI shows a popup while it is non-null; **Confirm** calls `controller.acceptVideoOffer()` (enqueues through `turboDownloader`, gate applies), **Not now** calls `controller.dismissVideoOffer()`. Duplicates per URL are ignored; a `blob:` source is skipped. An `.m3u8` is a playlist, not a muxed file — the popup may say so.
 - **APK install.** `TurboDownloadManager.openFile` hands `.apk` to the system package installer; if `REQUEST_INSTALL_PACKAGES` (now declared) is not granted it opens `ACTION_MANAGE_UNKNOWN_APP_SOURCES` for m1ca first.
 
+---
+
+## 10. Site permissions, saved logins, tab freezing
+
+**Per-site permissions** (`SitePermissions.kt`, prefs `m1ca_site_permissions`, keys `host|CAMERA|MICROPHONE|LOCATION`):
+
+- `controller.permissionPrompt: PermissionPrompt?(host, resource, webResources)` — non-null while the UI should show the allow dialog. `webResources` is the WebView `PermissionRequest.resources` array (may be empty for LOCATION).
+- `controller.allowPermissionPrompt(remember = true)` / `denyPermissionPrompt(remember)` — answers and stores the decision.
+- `controller.sitePermission(host, resource)`, `setSitePermission(host, resource, allow)`, `resetSitePermissions(host)`.
+- Manifest now declares CAMERA, RECORD_AUDIO, ACCESS_*_LOCATION. **UI caveat:** before allowing CAMERA/MIC/LOCATION the Activity must request the Android runtime permission; otherwise `grant()` is ignored by WebView. Location is also refused if the app does not hold the location permission.
+
+**Saved logins** (`CredentialStore.kt` — AES-256-GCM key in AndroidKeyStore; `LoginFormJs.kt` — page scripts):
+
+- `controller.loginSuggestions: List<Credential>(host, username, password)>` — filled on page finish only when the page has a password field and the store has a match. `controller.fillSavedLogin(cred)` fills username+password with native setters.
+- `controller.pendingSaveLogin: PendingLogin?(host, username, password)` — set when a submit/click captured credentials the store does not know. `controller.savePendingLogin(true|false)`.
+- `controller.deleteSavedLogin(host, username)`, `savedLoginsFor(host)`.
+
+**Tab freezing:** background tabs beyond 4 live WebViews are destroyed (`tab.frozen = true`, URL kept) and rebuilt on `selectTab` via `thawTab()`. `BrowserTabItem.webView` is now `var`; UI must render from the tab's current `webView` each recomposition (not cache the old reference).
+
+**Frontend wired — Antigravity:** (fill in after UI lands)
+
 **Frontend wired — Antigravity:**
 - **Multimodal AI (§6)**: `AiChatScreen` now reads/compresses images & binary attachments asynchronously up to `M1caAiEngine.MAX_ATTACHMENT_BYTES` (4 MB) and dispatches via `controller.sendAiChatWithAttachment(...)` for OpenAI/Claude/Gemini/Hermes Vision while preserving text extraction for source/text files.
 - **DevTools CDP (§7)**: `PageXRayScreen` → `DevTools` tab wires `enableDevTools`, `devToolsDomTree`, `devToolsComputedStyle` (filterable), `devToolsEvaluate` (CDP Runtime REPL with Page JS fallback), and `devToolsNetworkCookies`, with strict `disableDevTools()` cleanup on tab switch and `DisposableEffect.onDispose`.

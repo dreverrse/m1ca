@@ -61,9 +61,11 @@ import com.m1ca.browser.privacy.AdBlockEngine
 import com.m1ca.browser.privacy.AntiFingerprint
 import com.m1ca.browser.privacy.AuditLog
 import com.m1ca.browser.privacy.CosmeticFilter
+import com.m1ca.browser.privacy.CredentialStore
 import com.m1ca.browser.privacy.DevToolsBridge
 import com.m1ca.browser.privacy.DnsProbe
 import com.m1ca.browser.privacy.DohDnsService
+import com.m1ca.browser.privacy.LoginFormJs
 import com.m1ca.browser.privacy.PageDryRun
 import com.m1ca.browser.privacy.PageInspector
 import com.m1ca.browser.privacy.PopupShield
@@ -72,6 +74,7 @@ import com.m1ca.browser.privacy.PrivacyConfig
 import com.m1ca.browser.privacy.RequestGate
 import com.m1ca.browser.privacy.SearchEngine
 import com.m1ca.browser.privacy.SessionSandbox
+import com.m1ca.browser.privacy.SitePermissions
 import com.m1ca.browser.privacy.StreamAdShield
 import com.m1ca.browser.privacy.TabIdentity
 import com.m1ca.browser.privacy.ThirdPartyMap
@@ -90,7 +93,7 @@ data class ContextMenuTarget(
 )
 
 class BrowserTabItem(
-    val webView: WebView,
+    var webView: WebView,
     var space: TabSpace = TabSpace.FOCUS,
     val id: String = UUID.randomUUID().toString()
 ) {
@@ -109,6 +112,10 @@ class BrowserTabItem(
     var shieldScriptHandler: ScriptHandler? = null
     @Volatile
     var currentHost: String? = null
+    /** Background tab whose WebView was destroyed to free memory; revived on select. */
+    var frozen: Boolean = false
+    var frozenUrl: String? = null
+    var frozenTitle: String = "New Tab"
 
     fun flushDeferredLoadIfAttached() {
         val target = deferredLoadUrl ?: return
@@ -409,25 +416,30 @@ class M1caBrowserController(
     }
 
     private fun buildHardenedTab(space: TabSpace): BrowserTabItem {
-        val webView = WebView(context).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-            // Keep default WebView compositor (avoid forcing LAYER_TYPE_HARDWARE which causes black screens on Mali/Unisoc GPUs)
-            setBackgroundColor(0xFFFFFFFF.toInt())
-            setOnLongClickListener {
-                val hit = hitTestResult
-                val extra = hit.extra
-                if (!extra.isNullOrBlank() && (extra.startsWith("http://", true) || extra.startsWith("https://", true))) {
-                    val isImg = hit.type == WebView.HitTestResult.IMAGE_TYPE ||
-                        hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
-                    contextMenuTarget = ContextMenuTarget(url = extra, isImage = isImg)
-                    true
-                } else false
-            }
+        val tab = BrowserTabItem(webView = WebView(context), space = space)
+        attachWebView(tab)
+        return tab
+    }
+
+    /** Wires a fresh (or thawed) WebView to the tab. */
+    private fun attachWebView(tab: BrowserTabItem) {
+        val webView = tab.webView
+        webView.layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        // Keep default WebView compositor (avoid forcing LAYER_TYPE_HARDWARE which causes black screens on Mali/Unisoc GPUs)
+        webView.setBackgroundColor(0xFFFFFFFF.toInt())
+        webView.setOnLongClickListener {
+            val hit = hitTestResult
+            val extra = hit.extra
+            if (!extra.isNullOrBlank() && (extra.startsWith("http://", true) || extra.startsWith("https://", true))) {
+                val isImg = hit.type == WebView.HitTestResult.IMAGE_TYPE ||
+                    hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+                contextMenuTarget = ContextMenuTarget(url = extra, isImage = isImg)
+                true
+            } else false
         }
-        val tab = BrowserTabItem(webView = webView, space = space)
         webView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
                 v.post { tab.flushDeferredLoadIfAttached() }
@@ -440,7 +452,6 @@ class M1caBrowserController(
         webView.setDownloadListener { url, ua, disp, mime, len ->
             handleDownload(url, ua, disp, mime, len)
         }
-        return tab
     }
 
     private fun applyTabSettings(tab: BrowserTabItem) {
@@ -570,8 +581,54 @@ class M1caBrowserController(
             activeTabIndex = index
             // Per-tab cookie jar: swap the jar before the page can make a request.
             TabIdentity.switchTo(tabs[index].id)
+            val tab = tabs[index]
+            if (tab.frozen) thawTab(tab)
             refreshPageSnapshot()
+            freezeIdleTabsLater()
         }
+    }
+
+    private companion object {
+        const val MAX_LIVE_TABS = 4
+    }
+
+    /** Destroys background WebViews once more than MAX_LIVE_TABS are alive. */
+    private fun freezeIdleTabsLater() {
+        mainHandler.postDelayed({
+            val activeId = activeTab?.id
+            var liveCount = tabs.count { !it.frozen }
+            for (t in tabs) {
+                if (liveCount <= MAX_LIVE_TABS) break
+                if (t.frozen || t.isHome) continue
+                if (t.id == activeId || t.id == splitSecondaryTab?.id) continue
+                if (!t.url.startsWith("http", true)) continue
+                freezeTab(t)
+                liveCount--
+            }
+        }, 500)
+    }
+
+    private fun freezeTab(tab: BrowserTabItem) {
+        if (tab.frozen) return
+        val url = tab.url
+        if (url.isBlank() || url == UrlResolver.HOME_URL) return
+        tab.frozenUrl = url
+        tab.frozenTitle = tab.title
+        tab.frozen = true
+        val old = tab.webView
+        runCatching { (old.parent as? ViewGroup)?.removeView(old) }
+        runCatching { old.stopLoading() }
+        runCatching { old.destroy() }
+    }
+
+    private fun thawTab(tab: BrowserTabItem) {
+        val url = tab.frozenUrl ?: return
+        tab.frozen = false
+        tab.shieldScriptHandler = null
+        tab.webView = WebView(context)
+        attachWebView(tab)
+        tab.isHome = false
+        loadInputInTab(tab, url)
     }
 
     fun closeTab(index: Int) {
@@ -1077,6 +1134,134 @@ class M1caBrowserController(
     }
 
     // -----------------------------------------------------------------------
+    // Per-site permissions (camera / microphone / location)
+    // -----------------------------------------------------------------------
+
+    data class PermissionPrompt(
+        val host: String,
+        val resource: SitePermissions.Resource,
+        val webResources: List<String>
+    )
+
+    /** Non-null while the UI should show the "allow this site?" dialog. */
+    var permissionPrompt by mutableStateOf<PermissionPrompt?>(null)
+        private set
+
+    private var pendingPermissionRequest: PermissionRequest? = null
+    private var pendingGeoCallback: GeolocationPermissions.Callback? = null
+    private var pendingGeoOrigin: String? = null
+
+    /** UI answered the prompt. Call after requesting the matching Android runtime permission. */
+    fun answerPermissionPrompt(allow: Boolean, remember: Boolean = true) {
+        val prompt = permissionPrompt ?: return
+        val request = pendingPermissionRequest
+        val geo = pendingGeoCallback
+        val geoOrigin = pendingGeoOrigin
+        if (remember) {
+            SitePermissions.set(
+                context, prompt.host, prompt.resource,
+                if (allow) SitePermissions.State.ALLOW else SitePermissions.State.DENY
+            )
+        }
+        pendingPermissionRequest = null
+        pendingGeoCallback = null
+        pendingGeoOrigin = null
+        permissionPrompt = null
+        if (request != null) {
+            if (allow) runCatching { request.grant(prompt.webResources.toTypedArray()) }
+            else runCatching { request.deny() }
+        }
+        if (geo != null) geo.invoke(geoOrigin ?: "", allow, remember)
+    }
+
+    fun allowPermissionPrompt(remember: Boolean = true) = answerPermissionPrompt(true, remember)
+    fun denyPermissionPrompt(remember: Boolean = true) = answerPermissionPrompt(false, remember)
+
+    fun sitePermission(host: String, resource: SitePermissions.Resource): SitePermissions.State =
+        SitePermissions.state(context, host.lowercase().removePrefix("www."), resource)
+
+    fun setSitePermission(host: String, resource: SitePermissions.Resource, allow: Boolean) =
+        SitePermissions.set(
+            context, host.lowercase().removePrefix("www."), resource,
+            if (allow) SitePermissions.State.ALLOW else SitePermissions.State.DENY
+        )
+
+    fun resetSitePermissions(host: String) =
+        SitePermissions.clearHost(context, host.lowercase().removePrefix("www."))
+
+    // -----------------------------------------------------------------------
+    // Saved logins: encrypted store + in-page fill + capture on submit
+    // -----------------------------------------------------------------------
+
+    /** Credentials for the current host when the page shows a password field. */
+    var loginSuggestions by mutableStateOf<List<CredentialStore.Credential>>(emptyList())
+        private set
+
+    data class PendingLogin(val host: String, val username: String, val password: String)
+
+    /** Non-null when a login was submitted and is not saved yet — UI asks to save. */
+    var pendingSaveLogin by mutableStateOf<PendingLogin?>(null)
+        private set
+
+    private var loginPollRunnable: Runnable? = null
+
+    private fun startLoginCapturePolling(tab: BrowserTabItem) {
+        stopLoginCapturePolling()
+        val r = object : Runnable {
+            override fun run() {
+                val wv = tabs.firstOrNull { it.id == tab.id && !it.frozen }?.webView ?: return
+                wv.evaluateJavascript(LoginFormJs.READ_CAPTURE_JS) { raw ->
+                    val json = decodeJsStringPayload(raw)
+                    if (json.contains("password")) {
+                        val o = runCatching { org.json.JSONObject(json) }.getOrNull()
+                        if (o != null) {
+                            val host = SitePermissions.hostOf(o.optString("host"))
+                            val user = o.optString("username")
+                            val pass = o.optString("password")
+                            val known = CredentialStore.listFor(context, host)
+                                .any { it.username == user && it.password == pass }
+                            if (host.isNotEmpty() && pass.isNotEmpty() && !known) {
+                                pendingSaveLogin = PendingLogin(host, user, pass)
+                            }
+                            wv.evaluateJavascript(LoginFormJs.CLEAR_CAPTURE_JS, null)
+                        }
+                    }
+                }
+                mainHandler.postDelayed(this, 2_000)
+            }
+        }
+        loginPollRunnable = r
+        mainHandler.postDelayed(r, 1_500)
+    }
+
+    private fun stopLoginCapturePolling() {
+        loginPollRunnable?.let { mainHandler.removeCallbacks(it) }
+        loginPollRunnable = null
+    }
+
+    /** Fills the page's login form with a stored credential. */
+    fun fillSavedLogin(credential: CredentialStore.Credential) {
+        val wv = activeTab?.webView ?: return
+        wv.evaluateJavascript(LoginFormJs.fillJs(credential.username, credential.password), null)
+        loginSuggestions = emptyList()
+    }
+
+    /** UI answered "save this login?" */
+    fun savePendingLogin(save: Boolean) {
+        val p = pendingSaveLogin ?: return
+        pendingSaveLogin = null
+        if (save) CredentialStore.save(context, p.host, p.username, p.password)
+    }
+
+    fun deleteSavedLogin(host: String, username: String) {
+        CredentialStore.remove(context, host.lowercase().removePrefix("www."), username)
+        loginSuggestions = CredentialStore.listFor(context, activeTab?.currentHost.orEmpty())
+    }
+
+    fun savedLoginsFor(host: String): List<CredentialStore.Credential> =
+        CredentialStore.listFor(context, host)
+
+    // -----------------------------------------------------------------------
     // DevTools-grade inspect (CDP over the WebView devtools socket)
     // -----------------------------------------------------------------------
 
@@ -1500,6 +1685,18 @@ class M1caBrowserController(
                     view.evaluateJavascript(VideoDetector.READ_FOUND_JS) { raw ->
                         offerVideosFromJson(decodeJsStringPayload(raw), tab)
                     }
+                    // Saved-login affordance: only look for credentials when the page
+                    // actually has a password field, and hook submit to capture new ones.
+                    view.evaluateJavascript(LoginFormJs.CAPTURE_SUBMIT_JS, null)
+                    view.evaluateJavascript(LoginFormJs.DETECT_JS) { raw ->
+                        val json = decodeJsStringPayload(raw)
+                        val hasPassword = runCatching { org.json.JSONObject(json) }
+                            .getOrNull()?.optBoolean("hasPassword") == true
+                        loginSuggestions = if (hasPassword) {
+                            CredentialStore.listFor(context, tab.currentHost.orEmpty())
+                        } else emptyList()
+                    }
+                    startLoginCapturePolling(tab)
                     if (config.smartWebDarkMode) {
                         view.evaluateJavascript(CosmeticFilter.SMART_DARK_ENABLE_JS, null)
                     }
@@ -1703,11 +1900,41 @@ DoH → $real</div>
         }
 
         override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback?) {
-            callback?.invoke(origin, false, false)
+            val cb = callback ?: return
+            val host = SitePermissions.hostOf(origin)
+            if (host.isEmpty()) {
+                cb.invoke(origin, false, false)
+                return
+            }
+            when (SitePermissions.state(context, host, SitePermissions.Resource.LOCATION)) {
+                SitePermissions.State.ALLOW -> cb.invoke(origin, true, false)
+                SitePermissions.State.DENY -> cb.invoke(origin, false, false)
+                SitePermissions.State.ASK -> {
+                    pendingGeoCallback = cb
+                    pendingGeoOrigin = origin
+                    permissionPrompt = PermissionPrompt(host, SitePermissions.Resource.LOCATION, emptyList())
+                }
+            }
         }
 
         override fun onPermissionRequest(request: PermissionRequest?) {
-            request?.deny()
+            val req = request ?: return
+            val host = SitePermissions.hostOf(req.origin?.toString())
+            val resources = req.resources?.toList().orEmpty()
+            val mapped = resources.mapNotNull { SitePermissions.resourceFor(it) }
+            if (host.isEmpty() || mapped.isEmpty()) {
+                runCatching { req.deny() }
+                return
+            }
+            val res = mapped.first()
+            when (SitePermissions.state(context, host, res)) {
+                SitePermissions.State.ALLOW -> runCatching { req.grant(resources.toTypedArray()) }
+                SitePermissions.State.DENY -> runCatching { req.deny() }
+                SitePermissions.State.ASK -> {
+                    pendingPermissionRequest = req
+                    permissionPrompt = PermissionPrompt(host, res, resources)
+                }
+            }
         }
     }
 

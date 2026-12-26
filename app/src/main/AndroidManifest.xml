@@ -7,6 +7,12 @@
     <!-- Lets the browser hand a downloaded APK to the system package installer
          (required since Android 8). The user still sees the normal install prompt. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Declared but never granted silently: requested at runtime only after the
+         user allows a site through the per-site permission prompt. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
     <application
         android:name=".M1caApplication"
