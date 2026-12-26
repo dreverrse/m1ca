@@ -770,6 +770,7 @@ fun BrowserTabCard(
     isActive: Boolean,
     isHttps: Boolean,
     blockedCount: Int,
+    identitySalt: Int? = null,
     onSelect: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
@@ -793,6 +794,10 @@ fun BrowserTabCard(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(spaceName, style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlue))
+                    if (identitySalt != null) {
+                        Spacer(Modifier.width(5.dp))
+                        Text("ID#$identitySalt", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily))
+                    }
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(

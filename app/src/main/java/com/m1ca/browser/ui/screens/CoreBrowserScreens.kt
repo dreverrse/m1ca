@@ -74,7 +74,9 @@ import com.m1ca.browser.design.SearchEngineBadge
 import com.m1ca.browser.design.SmokedGlassBox
 import com.m1ca.browser.design.WeatherConditionIcon
 import com.m1ca.browser.design.springClickable
+import com.m1ca.browser.privacy.PageDryRun
 import com.m1ca.browser.privacy.SearchEngine
+import com.m1ca.browser.privacy.TabIdentity
 import kotlinx.coroutines.delay
 import com.m1ca.browser.ui.components.BrowserTabCard
 import com.m1ca.browser.ui.components.BrowserToolbar
@@ -524,6 +526,8 @@ fun TransparentSearchOverlay(
     val activeUrl = controller.activeTab?.let { if (it.isHome) "" else it.url }.orEmpty()
     var query by remember { mutableStateOf(activeUrl) }
     var selectedEngine by remember { mutableStateOf(controller.config.searchEngine) }
+    var isDryRunning by remember { mutableStateOf(false) }
+    var dryRunReport by remember { mutableStateOf<PageDryRun.Report?>(null) }
 
     val clipboardUrl = remember {
         runCatching {
@@ -683,6 +687,41 @@ fun TransparentSearchOverlay(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("Ask m1ca AI", style = MaterialTheme.typography.titleMedium)
                                     Text("Analyze or research \"${query.trim()}\" privately", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                    if (query.trim().contains(".") && !query.trim().contains(" ")) {
+                        item {
+                            GlassCard(
+                                contentPadding = PaddingValues(14.dp),
+                                onClick = {
+                                    if (!isDryRunning) {
+                                        val raw = query.trim()
+                                        val target = if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) raw else "https://$raw"
+                                        isDryRunning = true
+                                        controller.dryRunUrl(target) { rep ->
+                                            dryRunReport = rep
+                                            isDryRunning = false
+                                        }
+                                    }
+                                }
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconsaxIcon(IconsaxGlyph.RADAR, 17.dp, M1caColors.Emerald)
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            if (isDryRunning) "Running Dry-Run Preview…" else "Dry-Run Privacy Preview",
+                                            style = MaterialTheme.typography.titleMedium
+                                        )
+                                        Text(
+                                            dryRunReport?.summary() ?: "Check trackers & HTTPS upgrades before opening",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -975,6 +1014,10 @@ fun BrowserViewScreen(
                 }
             }
             Spacer(Modifier.height(10.dp))
+            SheetRow("Inspect Element (DevTools)", IconsaxGlyph.CODE) {
+                showToolsSheet = false
+                controller.activateInspectMode()
+            }
             SheetRow("Find in Page", IconsaxGlyph.SEARCH) {
                 showToolsSheet = false; controller.isFindBarVisible = true
             }
@@ -1267,6 +1310,7 @@ fun TabManagerScreen(
                     isActive = realIdx == controller.activeTabIndex,
                     isHttps = tab.isHttps,
                     blockedCount = tab.blockedCount,
+                    identitySalt = TabIdentity.saltFor(tab.id),
                     onSelect = { controller.selectTab(realIdx); onOpenBrowser() },
                     onClose = { controller.closeTab(realIdx) }
                 )

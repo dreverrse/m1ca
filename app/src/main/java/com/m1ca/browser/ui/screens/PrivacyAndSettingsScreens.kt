@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.m1ca.browser.ai.AiProvider
+import com.m1ca.browser.ai.M1caAiEngine
 import com.m1ca.browser.browser.M1caBrowserController
 import com.m1ca.browser.data.LiveFeedsEngine
 import com.m1ca.browser.design.IconsaxGlyph
@@ -50,6 +51,8 @@ import com.m1ca.browser.design.M1caRadius
 import com.m1ca.browser.design.M1caSpacing
 import com.m1ca.browser.nativecore.M1caRustCore
 import com.m1ca.browser.privacy.AdBlockEngine
+import com.m1ca.browser.privacy.AuditLog
+import com.m1ca.browser.privacy.PageDryRun
 import com.m1ca.browser.privacy.RequestGate
 import com.m1ca.browser.privacy.SearchEngine
 import com.m1ca.browser.ui.components.GlassButton
@@ -80,6 +83,10 @@ fun PrivacyDashboardScreen(
     var idleMinutes by remember(rev) { mutableIntStateOf(cfg.idleWipeMinutes) }
     var showAuditModal by remember { mutableStateOf(false) }
     var confirmBurn by remember { mutableStateOf(false) }
+    var dryRunInput by remember { mutableStateOf("") }
+    var isDryRunning by remember { mutableStateOf(false) }
+    var dryRunReport by remember { mutableStateOf<PageDryRun.Report?>(null) }
+    val chainCheck = remember(rev, controller.sessionAdsBlocked) { AuditLog.verifyChain() }
 
     Column(
         modifier = Modifier
@@ -148,7 +155,65 @@ fun PrivacyDashboardScreen(
         }
 
         Spacer(Modifier.height(12.dp))
-        NavLinkCard("Session Audit Log", controller.sessionAuditSummary().ifBlank { "No decisions recorded yet" }, IconsaxGlyph.DOCUMENT_TEXT) {
+        // Pre-Flight Page Dry Run Card (Preview what a URL would load BEFORE opening it)
+        GlassCard {
+            Text("PRE-FLIGHT PAGE DRY RUN", style = MaterialTheme.typography.labelSmall)
+            Spacer(Modifier.height(4.dp))
+            Text("Preview trackers, upgrades & gate decisions before opening any HTTPS URL.", style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(10.dp))
+            ModalInputField("HTTPS URL to Preview", dryRunInput, { dryRunInput = it }, "https://example.com")
+            Spacer(Modifier.height(10.dp))
+            GlassButton(
+                text = if (isDryRunning) "Scanning…" else "Run Dry-Run Preview",
+                onClick = {
+                    val raw = dryRunInput.trim()
+                    if (raw.isNotEmpty() && !isDryRunning) {
+                        val target = if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) raw else "https://$raw"
+                        isDryRunning = true
+                        controller.dryRunUrl(target) { rep ->
+                            dryRunReport = rep
+                            isDryRunning = false
+                        }
+                    }
+                },
+                enabled = dryRunInput.isNotBlank() && !isDryRunning,
+                glyph = IconsaxGlyph.RADAR,
+                variant = GlassButtonVariant.PrimaryWhite,
+                modifier = Modifier.fillMaxWidth()
+            )
+            val rep = dryRunReport
+            if (rep != null) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = rep.summary(),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = JetBrainsMonoFamily,
+                        color = if (rep.error.isNotEmpty()) M1caColors.Danger else M1caColors.SkyBlue
+                    )
+                )
+                if (rep.blockedHosts.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    rep.blockedHosts.take(6).forEach { host ->
+                        val rule = controller.adBlockEngine.ruleFor(host)
+                        Text(
+                            text = "• $host" + if (rule.isNotBlank()) " ($rule)" else "",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        // Hash-Chained Session Receipt Card
+        val chainLabel = when {
+            !chainCheck.valid -> "Chain mismatch at #${chainCheck.brokenAt}"
+            chainCheck.truncatedAtHead -> "SHA-256 Verified (${chainCheck.entries} entries • oldest rotated)"
+            else -> "SHA-256 Verified (${chainCheck.entries} entries)"
+        }
+        NavLinkCard("Session Receipt", chainLabel, IconsaxGlyph.DOCUMENT_TEXT) {
             showAuditModal = true
         }
         Spacer(Modifier.height(8.dp))
@@ -176,16 +241,21 @@ fun PrivacyDashboardScreen(
     }
 
     if (showAuditModal) {
-        val auditText = remember { controller.sessionAuditExport() }
-        GlassModal("Session Audit Log", { showAuditModal = false }, subtitle = "RAM-only record of every RequestGate decision.") {
+        val receiptText = remember { controller.sessionReceipt() }
+        val verified = remember { controller.auditChainVerified() }
+        GlassModal(
+            title = if (verified) "Session Receipt (Verified)" else "Session Receipt",
+            onDismiss = { showAuditModal = false },
+            subtitle = "SHA-256 hash-chained RAM-only audit trail of every RequestGate decision."
+        ) {
             Text(
-                text = auditText.take(2400),
+                text = receiptText.take(2600),
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.TextPrimary)
             )
             Spacer(Modifier.height(12.dp))
-            GlassButton("Copy Full Log", {
+            GlassButton("Copy Full Receipt", {
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("m1ca audit", auditText))
+                cm.setPrimaryClip(ClipData.newPlainText("m1ca session receipt", receiptText))
                 showAuditModal = false
             }, Modifier.fillMaxWidth(), glyph = IconsaxGlyph.COPY, variant = GlassButtonVariant.PrimaryWhite)
         }

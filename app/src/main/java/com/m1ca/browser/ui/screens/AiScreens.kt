@@ -23,12 +23,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,20 +45,27 @@ import androidx.compose.ui.unit.dp
 import com.m1ca.browser.ai.AgentTaskStatus
 import com.m1ca.browser.ai.AiProvider
 import com.m1ca.browser.ai.CustomThemeSpec
+import com.m1ca.browser.ai.M1caAiEngine
 import com.m1ca.browser.browser.M1caBrowserController
 import com.m1ca.browser.design.IconsaxGlyph
 import com.m1ca.browser.design.IconsaxIcon
 import com.m1ca.browser.design.JetBrainsMonoFamily
 import com.m1ca.browser.design.M1caColors
+import com.m1ca.browser.design.M1caRadius
 import com.m1ca.browser.design.M1caSpacing
 import com.m1ca.browser.nativecore.M1caRustCore
+import com.m1ca.browser.privacy.PopupShield
+import com.m1ca.browser.privacy.TabIdentity
 import com.m1ca.browser.ui.components.AIMessageBubble
 import com.m1ca.browser.ui.components.GlassButton
 import com.m1ca.browser.ui.components.GlassButtonVariant
 import com.m1ca.browser.ui.components.GlassCapsule
 import com.m1ca.browser.ui.components.GlassCard
+import com.m1ca.browser.ui.components.GlassModal
 import com.m1ca.browser.ui.components.M1caFloatingComposer
 import com.m1ca.browser.ui.navigation.M1caScreen
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Locale
 
 @Composable
@@ -93,6 +102,7 @@ fun AiChatScreen(
     onOpenUrl: (String) -> Unit
 ) {
     var input by remember { mutableStateOf("") }
+    var showRedactionModal by remember { mutableStateOf(false) }
     val activeTab = controller.activeTab
 
     Column(
@@ -120,8 +130,13 @@ fun AiChatScreen(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            GlassCapsule(selected = false, onClick = { controller.clearAiChat() }) {
-                Text("Clear", style = MaterialTheme.typography.labelSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                GlassCapsule(selected = false, onClick = { showRedactionModal = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                    Text("Redaction", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlue))
+                }
+                GlassCapsule(selected = false, onClick = { controller.clearAiChat() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                    Text("Clear", style = MaterialTheme.typography.labelSmall)
+                }
             }
         }
 
@@ -163,6 +178,26 @@ fun AiChatScreen(
             placeholder = "Ask OpenAI / Claude / Gemini / Hermes or type 'buat tema…'",
             isBusy = controller.isAiThinking
         )
+    }
+
+    if (showRedactionModal) {
+        val sampleText = input.ifBlank {
+            controller.activePageSnapshot?.paragraphs?.take(2)?.joinToString("\n").orEmpty()
+                .ifBlank { "Type a prompt or open a page to inspect what m1ca strips before sending to external AI." }
+        }
+        val diffText = remember(sampleText) { M1caAiEngine.buildRedactionDiffText(sampleText) }
+        GlassModal(
+            title = "AI Redaction Proof",
+            subtitle = "URL query strings & token-shaped secrets are stripped locally before leaving your phone.",
+            onDismiss = { showRedactionModal = false }
+        ) {
+            Text(
+                text = diffText,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.TextPrimary)
+            )
+            Spacer(Modifier.height(12.dp))
+            GlassButton("Close", { showRedactionModal = false }, Modifier.fillMaxWidth(), variant = GlassButtonVariant.PrimaryWhite)
+        }
     }
 }
 
@@ -707,19 +742,66 @@ fun AgentTasksScreen(
     }
 }
 
+/**
+ * Page X-Ray & Trust Inspector — 3 clean responsive iOS tabs powered by Hermes Backend:
+ * 1. Overview: DOM stats, PopupShield click-ad counter, Per-Tab Identity salt + rotate, Rule-Attributed trackers
+ * 2. 3rd-Party: Live ThirdPartyMap graph (1P / 3P / BLOCKED + exact blocklist rule attribution)
+ * 3. Inspect: Element picker result, per-tab Network Gate rows, Console capture & JS REPL
+ */
 @Composable
 fun PageXRayScreen(
     controller: M1caBrowserController,
     onBack: () -> Unit,
     onOpenAdBlock: () -> Unit
 ) {
-    LaunchedEffect(controller.activeTab?.url) { controller.refreshPageSnapshot() }
-    val snap = controller.activePageSnapshot
+    var activeTabIdx by remember { mutableIntStateOf(0) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+    var popupBlockedCount by remember { mutableIntStateOf(0) }
+    var pickedElementJson by remember { mutableStateOf("") }
+    var consoleJson by remember { mutableStateOf("[]") }
+    var replInput by remember { mutableStateOf("") }
+    var replOutput by remember { mutableStateOf("") }
+
     val tab = controller.activeTab
+
+    LaunchedEffect(tab?.url, refreshTick) {
+        controller.refreshPageSnapshot()
+        if (tab != null && !tab.isHome) {
+            tab.webView.evaluateJavascript(PopupShield.READ_COUNT_JS) { raw ->
+                runCatching {
+                    val unquoted = org.json.JSONTokener(raw ?: "{}").nextValue()
+                    val obj = when (unquoted) {
+                        is String -> JSONObject(unquoted)
+                        is JSONObject -> unquoted
+                        else -> JSONObject()
+                    }
+                    popupBlockedCount = obj.optInt("blocked", 0)
+                }
+            }
+            controller.readInspectedElement { json ->
+                if (json.isNotBlank()) pickedElementJson = json
+            }
+            controller.inspectConsole { json ->
+                if (json.isNotBlank()) consoleJson = json
+            }
+        }
+    }
+
+    val snap = controller.activePageSnapshot
     val blockedHosts = tab?.blockedHosts?.toList().orEmpty()
     val siteAllowed = controller.adBlockEngine.isSiteAllowed(tab?.currentHost)
     val mbSaved = String.format(Locale.ROOT, "%.1f MB", controller.sessionAdsBlocked * 0.085)
     val secSaved = String.format(Locale.ROOT, "%.1fs", controller.sessionAdsBlocked * 0.14)
+    val thirdParty = remember(tab?.currentHost, refreshTick, controller.sessionAdsBlocked) {
+        controller.thirdPartySummaryForActiveTab()
+    }
+    val networkRows = remember(tab?.id, refreshTick, controller.sessionAdsBlocked) {
+        controller.inspectNetworkRows().asReversed().take(40)
+    }
+    val networkSummary = remember(tab?.id, refreshTick, controller.sessionAdsBlocked) {
+        controller.inspectNetworkSummary()
+    }
+    val tabSalt = remember(tab?.id, refreshTick) { tab?.let { TabIdentity.saltFor(it.id) } ?: 0 }
 
     val grade = when {
         tab == null || tab.isHome -> "A+"
@@ -731,7 +813,7 @@ fun PageXRayScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.StudioBackdropBrush)
+            .background(M1caColors.Canvas)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = M1caSpacing.lg, vertical = M1caSpacing.lg)
     ) {
@@ -750,81 +832,358 @@ fun PageXRayScreen(
                 Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Page X-Ray", style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Saved $mbSaved & $secSaved this session", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.Emerald), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Saved $mbSaved & $secSaved", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.Emerald), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Spacer(Modifier.width(8.dp))
-            GlassCapsule(selected = false, onClick = { controller.refreshPageSnapshot() }) {
+            GlassCapsule(selected = false, onClick = { refreshTick++ }) {
                 IconsaxIcon(IconsaxGlyph.REFRESH, 15.dp, M1caColors.TextPrimary)
             }
         }
 
-        Spacer(Modifier.height(16.dp))
-        GlassCard(highlighted = true) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(snap?.title ?: "No active webpage", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(snap?.url ?: "Open a site in Explore", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Spacer(Modifier.width(10.dp))
-                Box(
-                    modifier = Modifier.size(48.dp).clip(CircleShape).background(M1caColors.EmeraldFill),
-                    contentAlignment = Alignment.Center
+        Spacer(Modifier.height(12.dp))
+        // 3-tab iOS segmented bar: Overview | 3rd-Party | Inspect
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf("Overview", "3rd-Party (${thirdParty?.thirdPartyHosts ?: 0})", "Inspect").forEachIndexed { idx, label ->
+                val selected = activeTabIdx == idx
+                GlassCapsule(
+                    selected = selected,
+                    onClick = { activeTabIdx = idx; refreshTick++ },
+                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
                 ) {
-                    Text(grade, style = MaterialTheme.typography.titleLarge.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.Emerald, fontWeight = FontWeight.Bold))
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = if (selected) M1caColors.OnWhite else M1caColors.TextPrimary
+                        ),
+                        maxLines = 1
+                    )
                 }
-            }
-            Spacer(Modifier.height(14.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                XRayStat("Scripts", "${snap?.scriptCount ?: 0}")
-                XRayStat("Iframes", "${snap?.iframeCount ?: 0}")
-                XRayStat("Images", "${snap?.imageCount ?: 0}")
-                XRayStat("Storage", "${snap?.storageKeyCount ?: 0}")
             }
         }
 
         Spacer(Modifier.height(14.dp))
-        GlassCard {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("INTERCEPTED TRACKERS ON PAGE", style = MaterialTheme.typography.labelSmall)
-                Text("${tab?.blockedCount ?: 0} blocked", style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.Emerald))
+
+        when (activeTabIdx) {
+            0 -> {
+                // OVERVIEW TAB
+                GlassCard(highlighted = true) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(snap?.title ?: "No active webpage", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(snap?.url ?: "Open a site in Explore", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Box(
+                            modifier = Modifier.size(46.dp).clip(CircleShape).background(M1caColors.EmeraldFill),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(grade, style = MaterialTheme.typography.titleLarge.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.Emerald, fontWeight = FontWeight.Bold))
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        XRayStat("Scripts", "${snap?.scriptCount ?: 0}")
+                        XRayStat("Iframes", "${snap?.iframeCount ?: 0}")
+                        XRayStat("Popups", "$popupBlockedCount")
+                        XRayStat("Storage", "${snap?.storageKeyCount ?: 0}")
+                    }
+                }
+
+                // Per-Tab Identity Isolation Card (Cookie Jar + Canvas Salt)
+                if (tab != null) {
+                    Spacer(Modifier.height(12.dp))
+                    GlassCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("PER-TAB IDENTITY", style = MaterialTheme.typography.labelSmall)
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    "Isolated Jar • Salt #$tabSalt",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMonoFamily),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text("Unique cookie partition & canvas fingerprint seed for this tab.", style = MaterialTheme.typography.labelSmall)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            GlassCapsule(
+                                selected = false,
+                                onClick = {
+                                    TabIdentity.rotate(tab.id)
+                                    refreshTick++
+                                },
+                                contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp)
+                            ) {
+                                Text("Rotate", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlue))
+                            }
+                        }
+                    }
+                }
+
+                // Rule-Attributed Blocked Trackers
+                Spacer(Modifier.height(12.dp))
+                GlassCard {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("BLOCKED TRACKERS & RULES", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${tab?.blockedCount ?: 0} blocked", style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.Emerald))
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    if (blockedHosts.isEmpty()) {
+                        Text("Clean! No third-party ad or tracker hosts detected on this page.", style = MaterialTheme.typography.bodyMedium)
+                    } else {
+                        blockedHosts.forEach { host ->
+                            val rule = controller.adBlockEngine.ruleFor(host)
+                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                IconsaxIcon(IconsaxGlyph.SHIELD_TICK, 14.dp, M1caColors.Emerald)
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(host, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.TextPrimary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        text = if (rule.isNotBlank()) "Rule: $rule" else "Matched by heuristic",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+                if (tab != null && !tab.isHome && !tab.currentHost.isNullOrBlank()) {
+                    GlassButton(
+                        text = if (siteAllowed) "Re-enable Shield for ${tab.currentHost}" else "Whitelist ${tab.currentHost}",
+                        onClick = { controller.toggleAllowCurrentSite() },
+                        glyph = IconsaxGlyph.SHIELD_TICK,
+                        variant = GlassButtonVariant.SecondaryGlass,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+                GlassButton(
+                    text = "Manage AdBlock Rules",
+                    onClick = onOpenAdBlock,
+                    glyph = IconsaxGlyph.CPU,
+                    variant = GlassButtonVariant.PrimaryWhite,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
-            Spacer(Modifier.height(10.dp))
-            if (blockedHosts.isEmpty()) {
-                Text("Clean! No third-party ad or tracker hosts detected on this page.", style = MaterialTheme.typography.bodyMedium)
-            } else {
-                blockedHosts.forEach { host ->
-                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconsaxIcon(IconsaxGlyph.SHIELD_TICK, 14.dp, M1caColors.Emerald)
-                        Spacer(Modifier.width(8.dp))
-                        Text(host, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.TextPrimary))
+
+            1 -> {
+                // THIRD-PARTY MAP TAB
+                GlassCard(highlighted = true) {
+                    Text("THIRD-PARTY HOST MAP", style = MaterialTheme.typography.labelSmall)
+                    Spacer(Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        XRayStat("Requests", "${thirdParty?.totalRequests ?: 0}")
+                        XRayStat("3rd-Party", "${thirdParty?.thirdPartyHosts ?: 0}")
+                        XRayStat("Blocked", "${thirdParty?.blockedHosts ?: 0}")
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                val rows = thirdParty?.rows.orEmpty()
+                if (rows.isEmpty()) {
+                    GlassCard {
+                        Text("No network graph recorded yet", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(4.dp))
+                        Text("Load a webpage in Explore to see every first-party and third-party host it contacts.", style = MaterialTheme.typography.bodyMedium)
+                    }
+                } else {
+                    GlassCard {
+                        rows.forEachIndexed { idx, row ->
+                            val badgeColor = when {
+                                row.blocked -> M1caColors.Danger
+                                row.isThirdParty -> M1caColors.Amber
+                                else -> M1caColors.Emerald
+                            }
+                            val badgeText = when {
+                                row.blocked -> "BLOCKED"
+                                row.isThirdParty -> "3P"
+                                else -> "1P"
+                            }
+                            val rule = if (row.blocked) controller.adBlockEngine.ruleFor(row.host) else ""
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(badgeColor.copy(alpha = 0.14f))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(badgeText, style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = badgeColor, fontWeight = FontWeight.Bold))
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(row.host, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.TextPrimary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (rule.isNotBlank()) {
+                                        Text("Rule: $rule", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text("${row.count}×", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily))
+                            }
+                            if (idx != rows.lastIndex) {
+                                Box(Modifier.fillMaxWidth().height(0.5.dp).background(M1caColors.Divider))
+                            }
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                // INSPECT TAB (Element Picker + Network Gate + Console REPL)
+                GlassCard {
+                    Text("ELEMENT INSPECTOR", style = MaterialTheme.typography.labelSmall)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassButton(
+                            text = "Pick on Page",
+                            onClick = {
+                                controller.activateInspectMode()
+                                onBack()
+                            },
+                            glyph = IconsaxGlyph.CODE,
+                            variant = GlassButtonVariant.PrimaryWhite,
+                            modifier = Modifier.weight(1f)
+                        )
+                        GlassButton(
+                            text = "Read Pick",
+                            onClick = {
+                                controller.readInspectedElement { json ->
+                                    pickedElementJson = json
+                                }
+                            },
+                            variant = GlassButtonVariant.SecondaryGlass,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (pickedElementJson.isNotBlank()) {
+                        Spacer(Modifier.height(10.dp))
+                        val el = remember(pickedElementJson) { runCatching { JSONObject(pickedElementJson) }.getOrNull() }
+                        if (el != null) {
+                            Text(
+                                text = "<${el.optString("tag")}> ${el.optInt("width")}×${el.optInt("height")}px",
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.SkyBlue)
+                            )
+                            Text(el.optString("path"), style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "display: ${el.optString("display")} • pos: ${el.optString("position")} • z: ${el.optString("zIndex")} • font: ${el.optString("fontSize")}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily)
+                            )
+                            val txt = el.optString("text")
+                            if (txt.isNotBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(txt, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.height(8.dp))
+                        Text("Tap \"Pick on Page\", touch any element in Explore, then return here to inspect its DOM path & styles.", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                GlassCard {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("CONSOLE & REPL", style = MaterialTheme.typography.labelSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Refresh", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlue), modifier = Modifier.clickable {
+                                controller.inspectConsole { consoleJson = it }
+                            })
+                            Text("Clear", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Danger), modifier = Modifier.clickable {
+                                controller.clearInspectConsole()
+                                consoleJson = "[]"
+                                replOutput = ""
+                            })
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    ModalInputField("JS Expression", replInput, { replInput = it }, "document.title")
+                    Spacer(Modifier.height(8.dp))
+                    GlassButton(
+                        text = "Evaluate JS",
+                        onClick = {
+                            if (replInput.isNotBlank()) {
+                                controller.runConsoleExpression(replInput) { res -> replOutput = res }
+                            }
+                        },
+                        variant = GlassButtonVariant.SecondaryGlass,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (replOutput.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text("⇒ $replOutput", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.Emerald))
+                    }
+                    val logs = remember(consoleJson) {
+                        runCatching {
+                            val arr = JSONArray(consoleJson)
+                            buildList {
+                                for (i in 0 until arr.length()) {
+                                    val o = arr.optJSONObject(i) ?: continue
+                                    add(o.optString("level", "log") to o.optString("msg", ""))
+                                }
+                            }.takeLast(15).asReversed()
+                        }.getOrDefault(emptyList())
+                    }
+                    if (logs.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        logs.forEach { (lvl, msg) ->
+                            val col = if (lvl == "error") M1caColors.Danger else if (lvl == "warn") M1caColors.Amber else M1caColors.TextSecondary
+                            Text("[$lvl] $msg", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = col), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(3.dp))
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                GlassCard {
+                    Text("TAB GATE NETWORK", style = MaterialTheme.typography.labelSmall)
+                    Spacer(Modifier.height(4.dp))
+                    Text(networkSummary.ifBlank { "No requests recorded." }, style = MaterialTheme.typography.bodyMedium)
+                    if (networkRows.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        networkRows.take(20).forEach { entry ->
+                            val col = when (entry.decision) {
+                                "block" -> M1caColors.Danger
+                                "upgrade" -> M1caColors.SkyBlue
+                                else -> M1caColors.Emerald
+                            }
+                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(entry.decision.uppercase(Locale.ROOT), style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = col, fontWeight = FontWeight.Bold))
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(entry.host, style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.TextPrimary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (entry.rule.isNotBlank()) {
+                                        Text("Rule: ${entry.rule}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
-        Spacer(Modifier.height(14.dp))
-        if (tab != null && !tab.isHome && !tab.currentHost.isNullOrBlank()) {
-            GlassButton(
-                text = if (siteAllowed) "Re-enable Shield for ${tab.currentHost}" else "Whitelist ${tab.currentHost}",
-                onClick = { controller.toggleAllowCurrentSite() },
-                glyph = IconsaxGlyph.SHIELD_TICK,
-                variant = GlassButtonVariant.SecondaryGlass,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(10.dp))
-        }
-        GlassButton(
-            text = "Manage AdBlock Rules",
-            onClick = onOpenAdBlock,
-            glyph = IconsaxGlyph.CPU,
-            variant = GlassButtonVariant.PrimaryWhite,
-            modifier = Modifier.fillMaxWidth()
-        )
+        Spacer(Modifier.height(24.dp))
     }
 }
 
