@@ -165,7 +165,7 @@ class M1caBrowserController(
     var isDarkMode by mutableStateOf(config.appDarkMode)
         private set
 
-    fun setDarkMode(enabled: Boolean) {
+    fun updateDarkMode(enabled: Boolean) {
         config.appDarkMode = enabled
         isDarkMode = enabled
         M1caColors.setDarkMode(enabled)
@@ -175,7 +175,7 @@ class M1caBrowserController(
 
     fun toggleDarkMode() {
         val next = !isDarkMode
-        setDarkMode(next)
+        updateDarkMode(next)
         onToast(if (next) "Dark Mode ON" else "Light Mode ON")
     }
 

@@ -365,7 +365,7 @@ fun SettingsScreen(
         GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
             GlassToggle(
                 checked = controller.isDarkMode,
-                onCheckedChange = { controller.setDarkMode(it) },
+                onCheckedChange = { controller.updateDarkMode(it) },
                 title = "Dark Mode",
                 subtitle = "Midnight navy & frosted ice glass theme"
             )
