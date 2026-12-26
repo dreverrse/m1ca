@@ -63,6 +63,7 @@ import com.m1ca.browser.privacy.AuditLog
 import com.m1ca.browser.privacy.CosmeticFilter
 import com.m1ca.browser.privacy.DevToolsBridge
 import com.m1ca.browser.privacy.DnsProbe
+import com.m1ca.browser.privacy.DohDnsService
 import com.m1ca.browser.privacy.PageDryRun
 import com.m1ca.browser.privacy.PageInspector
 import com.m1ca.browser.privacy.PopupShield
@@ -953,6 +954,35 @@ class M1caBrowserController(
             mainHandler.post { onResult(reply.orEmpty()) }
         }
     }
+
+    // -----------------------------------------------------------------------
+    // DoH DNS tunnel (VpnService, DNS-only)
+    // -----------------------------------------------------------------------
+
+    /**
+     * Null when the VPN consent is already granted; otherwise the Intent the
+     * Activity must launch with a startActivityForResult launcher before
+     * calling startDohDns().
+     */
+    fun dohDnsConsentIntent(): Intent? = runCatching { android.net.VpnService.prepare(context) }.getOrNull()
+
+    fun startDohDns() {
+        runCatching {
+            context.startService(
+                Intent(context, DohDnsService::class.java).setAction(DohDnsService.ACTION_START)
+            )
+        }
+    }
+
+    fun stopDohDns() {
+        runCatching {
+            context.startService(
+                Intent(context, DohDnsService::class.java).setAction(DohDnsService.ACTION_STOP)
+            )
+        }
+    }
+
+    fun isDohDnsActive(): Boolean = DohDnsService.running
 
     // -----------------------------------------------------------------------
     // DevTools-grade inspect (CDP over the WebView devtools socket)

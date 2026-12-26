@@ -49,5 +49,16 @@
             android:name=".privacy.SessionCleanupService"
             android:exported="false"
             android:stopWithTask="false" />
+
+        <!-- DNS-only VPN: resolves through DoH so operator blockpages cannot answer.
+             Consent comes from VpnService.prepare() shown by the UI once. -->
+        <service
+            android:name=".privacy.DohDnsService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

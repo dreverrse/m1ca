@@ -150,6 +150,23 @@ Controller surface for the UI:
 
 Security note the UI must respect: debugging is process-wide while on, so `disableDevTools()` on close is not optional. `DevToolsBridge.isEnabled` reports state.
 
+---
+
+## 8. DoH DNS tunnel (VpnService, DNS-only) — backend half
+
+`privacy/DohDnsService.kt` (service declared in the manifest with `BIND_VPN_SERVICE`).
+
+Consent flow the UI must drive once:
+
+1. `val consent = controller.dohDnsConsentIntent()` — `null` means permission is already granted.
+2. If non-null, launch it with an `ActivityResultLauncher<Intent>` and wait for `RESULT_OK`.
+3. `controller.startDohDns()` — starts the tunnel; `controller.isDohDnsActive()` reports state.
+4. `controller.stopDohDns()` — closes the tun and the loop.
+
+Behaviour: interface `10.111.222.1/30`, DNS server `10.111.222.2`, route `/32` to it only, and `addAllowedApplication(packageName)` so no other app resolves through m1ca. IPv4/UDP port 53 packets are answered by POSTing the raw DNS message to `dns.google/dns-query`, falling back to `cloudflare-dns.com/dns-query`. Audit entries "VPN-DNS" on start, every 50 queries, and stop.
+
+Limits: IPv4 DNS packets only (the tun advertises an IPv4 resolver, so that is what the OS emits); a system revoke (another VPN takes over) closes the tunnel via `onRevoke()`.
+
 **Frontend wired — Antigravity:**
 - **Multimodal AI (§6)**: `AiChatScreen` now reads/compresses images & binary attachments asynchronously up to `M1caAiEngine.MAX_ATTACHMENT_BYTES` (4 MB) and dispatches via `controller.sendAiChatWithAttachment(...)` for OpenAI/Claude/Gemini/Hermes Vision while preserving text extraction for source/text files.
 - **DevTools CDP (§7)**: `PageXRayScreen` → `DevTools` tab wires `enableDevTools`, `devToolsDomTree`, `devToolsComputedStyle` (filterable), `devToolsEvaluate` (CDP Runtime REPL with Page JS fallback), and `devToolsNetworkCookies`, with strict `disableDevTools()` cleanup on tab switch and `DisposableEffect.onDispose`.
