@@ -330,6 +330,33 @@ class AdBlockEngine {
     fun isBlockedUri(uri: Uri?, pageHost: String? = null): Boolean =
         uri != null && isBlocked(uri.toString(), pageHost)
 
+    /**
+     * Rule that decided a block for [host], e.g. "doubleclick.net" or
+     * "custom:ads.example.com". Empty string when no rule matched (a heuristic did).
+     */
+    fun ruleFor(host: String): String {
+        val h = normalizeDomain(host)
+        if (h.isEmpty()) return ""
+        if (isHostInSet(h, customBlocked)) return "custom:$h"
+        if (nativeHandle > 0) {
+            val native = M1caRustCore.blocklistMatchRule(nativeHandle, h)
+            if (native != null) {
+                val (rule, allow) = native
+                if (!allow) return rule
+            }
+        }
+        // Kotlin fallback: longest matching domain suffix in the bundled set.
+        var best = ""
+        var idx = h.indexOf('.')
+        while (idx != -1 && idx < h.length - 1) {
+            val cand = h.substring(idx + 1)
+            if (builtInDomains.contains(cand) && cand.length > best.length) best = cand
+            idx = h.indexOf('.', idx + 1)
+        }
+        if (builtInDomains.contains(h) && h.length > best.length) best = h
+        return best
+    }
+
     fun emptyBlockedResponse(): WebResourceResponse = WebResourceResponse(
         "text/plain",
         "utf-8",

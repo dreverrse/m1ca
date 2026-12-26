@@ -61,11 +61,16 @@ import com.m1ca.browser.privacy.AdBlockEngine
 import com.m1ca.browser.privacy.AntiFingerprint
 import com.m1ca.browser.privacy.AuditLog
 import com.m1ca.browser.privacy.CosmeticFilter
+import com.m1ca.browser.privacy.PageDryRun
+import com.m1ca.browser.privacy.PageInspector
+import com.m1ca.browser.privacy.PopupShield
 import com.m1ca.browser.privacy.PrivacyCleaner
 import com.m1ca.browser.privacy.PrivacyConfig
 import com.m1ca.browser.privacy.RequestGate
 import com.m1ca.browser.privacy.SearchEngine
 import com.m1ca.browser.privacy.SessionSandbox
+import com.m1ca.browser.privacy.TabIdentity
+import com.m1ca.browser.privacy.ThirdPartyMap
 import com.m1ca.browser.privacy.UrlResolver
 import com.m1ca.browser.privacy.UrlSanitizer
 import com.m1ca.browser.privacy.WebViewHardener
@@ -556,6 +561,8 @@ class M1caBrowserController(
             disableZapMode()
             closeFindInPage()
             activeTabIndex = index
+            // Per-tab cookie jar: swap the jar before the page can make a request.
+            TabIdentity.switchTo(tabs[index].id)
             refreshPageSnapshot()
         }
     }
@@ -565,6 +572,7 @@ class M1caBrowserController(
         disableZapMode()
         val removed = tabs.removeAt(index)
         removed.destroy()
+        TabIdentity.forget(removed.id)
         if (tabs.isEmpty()) {
             activeTabIndex = -1
             createTab(switchTo = true)
@@ -858,6 +866,82 @@ class M1caBrowserController(
     /** "blocked=N allowed=N upgraded=N" style summary for the stats surface. */
     fun sessionAuditSummary(): String = AuditLog.summary().entries.joinToString(", ") { "${it.key}=${it.value}" }
 
+    // -----------------------------------------------------------------------
+    // Trust surface — backend half of the six features (contract §4)
+    // -----------------------------------------------------------------------
+
+    /** Session receipt: audit log with its hash chain status in the header. */
+    fun sessionReceipt(): String = AuditLog.exportText()
+
+    fun auditChainVerified(): Boolean = AuditLog.verifyChain().valid
+
+    /** Third-party map for the page in the active tab. */
+    fun thirdPartySummaryForActiveTab(): ThirdPartyMap.Summary? =
+        ThirdPartyMap.summaryFor(activeTab?.currentHost)
+
+    /** Dry run: what would this page load, before opening it. Blocking fetch on a bg thread. */
+    fun dryRunUrl(url: String, onResult: (PageDryRun.Report) -> Unit) {
+        bgExecutor.execute {
+            val report = PageDryRun.preview(url, config, adBlockEngine)
+            mainHandler.post { onResult(report) }
+        }
+    }
+
+    /** Arms tap-to-inspect on the active page and starts console capture. */
+    fun activateInspectMode() {
+        val tab = activeTab ?: return
+        if (tab.isHome) {
+            onToast("Open a webpage first to inspect elements")
+            return
+        }
+        tab.webView.evaluateJavascript(PageInspector.elementPickerJs(), null)
+        tab.webView.evaluateJavascript(PageInspector.CONSOLE_CAPTURE_JS, null)
+        onToast("Inspect armed — tap an element")
+    }
+
+    fun stopInspectMode() {
+        activeTab?.webView?.evaluateJavascript(PageInspector.DISABLE_PICKER_JS, null)
+    }
+
+    /** Reads (and clears) the last picked element as a JSON object string. */
+    fun readInspectedElement(onResult: (String) -> Unit) {
+        val wv = activeTab?.webView ?: return onResult("")
+        wv.evaluateJavascript(PageInspector.READ_PICK_JS) { raw -> onResult(decodeJsStringPayload(raw)) }
+    }
+
+    /** Gate decisions for the active tab — rows for the network panel. */
+    fun inspectNetworkRows(): List<AuditLog.Entry> = activeTab?.let { PageInspector.networkRows(it.id) } ?: emptyList()
+
+    fun inspectNetworkSummary(): String = activeTab?.let { PageInspector.networkSummary(it.id) } ?: ""
+
+    /** Console output captured since the page loaded, as a JSON array string. */
+    fun inspectConsole(onResult: (String) -> Unit) {
+        val wv = activeTab?.webView ?: return onResult("[]")
+        wv.evaluateJavascript(PageInspector.READ_CONSOLE_JS) { raw -> onResult(decodeJsStringPayload(raw)) }
+    }
+
+    fun clearInspectConsole() {
+        activeTab?.webView?.evaluateJavascript(PageInspector.CLEAR_CONSOLE_JS, null)
+    }
+
+    /** Evaluates an expression in the page for the console REPL. */
+    fun runConsoleExpression(expression: String, onResult: (String) -> Unit) {
+        val wv = activeTab?.webView ?: return onResult("")
+        wv.evaluateJavascript(PageInspector.replJs(expression)) { raw -> onResult(decodeJsStringPayload(raw)) }
+    }
+
+    /** evaluateJavascript hands back a JSON-encoded string literal; unwrap it. */
+    private fun decodeJsStringPayload(raw: String?): String {
+        if (raw.isNullOrEmpty() || raw == "null") return ""
+        return runCatching {
+            val value = org.json.JSONTokener(raw).nextValue()
+            when (value) {
+                is String -> value
+                else -> value?.toString().orEmpty()
+            }
+        }.getOrDefault(raw)
+    }
+
     fun bumpConfigRevision() {
         configRevision++
     }
@@ -1063,7 +1147,20 @@ class M1caBrowserController(
                 adBlockEngine = adBlockEngine,
                 pageHost = tab.currentHost
             )
-            AuditLog.recordGateDecision(uri.host.orEmpty(), kind, decision)
+            AuditLog.recordGateDecision(
+                host = uri.host.orEmpty(),
+                kind = kind,
+                decision = decision,
+                rule = if (decision is RequestGate.Decision.Block &&
+                    decision.reason == RequestGate.Reason.BLOCKED_BY_LIST
+                ) adBlockEngine.ruleFor(uri.host.orEmpty()) else "",
+                tabId = tab.id
+            )
+            ThirdPartyMap.record(
+                pageHost = tab.currentHost,
+                requestHost = uri.host.orEmpty(),
+                wasBlocked = decision is RequestGate.Decision.Block
+            )
 
             return when (decision) {
                 is RequestGate.Decision.Allow -> super.shouldInterceptRequest(view, request)
@@ -1178,7 +1275,11 @@ class M1caBrowserController(
                     (config.antiFingerprint || config.blockPopups) &&
                     !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
                 ) {
-                    val js = AntiFingerprint.buildShieldScript(config.antiFingerprint, config.blockPopups)
+                    val js = AntiFingerprint.buildShieldScript(
+                        config.antiFingerprint,
+                        config.blockPopups,
+                        TabIdentity.saltFor(tab.id)
+                    )
                     if (js.isNotEmpty()) view.evaluateJavascript(js, null)
                 }
             }
@@ -1201,6 +1302,12 @@ class M1caBrowserController(
                             CosmeticFilter.injectionJsForHost(tab.currentHost, adBlockEngine.cosmeticRulesBlob()),
                             null
                         )
+                    }
+                    // Click-triggered ads: popups, popunders, target=_blank buttons,
+                    // overlays injected after load. Cosmetic CSS only catches what
+                    // exists at render time; this catches the rest.
+                    if (config.blockPopups) {
+                        view.evaluateJavascript(PopupShield.buildJs(true, tab.currentHost), null)
                     }
                     if (config.smartWebDarkMode) {
                         view.evaluateJavascript(CosmeticFilter.SMART_DARK_ENABLE_JS, null)

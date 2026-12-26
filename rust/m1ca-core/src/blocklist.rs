@@ -71,6 +71,12 @@ pub struct Blocklist {
     allowed_count: usize,
 }
 
+/// Which rule decided a match, and which way.
+pub struct RuleMatch {
+    pub rule: String,
+    pub allow: bool,
+}
+
 impl Blocklist {
     pub fn new() -> Self {
         Blocklist {
@@ -238,6 +244,44 @@ impl Blocklist {
             }
         }
         false
+    }
+
+    /// Rule that decided the match, so the UI can say "blocked by ||doubleclick.net^"
+    /// instead of just "blocked". Most specific match wins; an allowlist entry at
+    /// the same or deeper level returns allow=true.
+    pub fn match_rule(&self, host: &str) -> Option<RuleMatch> {
+        if self.blocked_count == 0 && self.allowed_count == 0 {
+            return None;
+        }
+        let clean = normalize_host(host);
+        if clean.is_empty() {
+            return None;
+        }
+        let mut node = &self.root;
+        let mut path: Vec<&str> = Vec::new();
+        let mut blocked_rule: Option<String> = None;
+        let mut allow_rule: Option<String> = None;
+
+        for label in clean.rsplit('.') {
+            match node.child(label) {
+                Some(next) => node = next,
+                None => break,
+            }
+            path.push(label);
+            let joined = path.iter().rev().cloned().collect::<Vec<_>>().join(".");
+            if node.allow {
+                allow_rule = Some(joined);
+                blocked_rule = None;
+            } else if node.terminal {
+                blocked_rule = Some(joined);
+                allow_rule = None;
+            }
+        }
+
+        if let Some(rule) = allow_rule {
+            return Some(RuleMatch { rule, allow: true });
+        }
+        blocked_rule.map(|rule| RuleMatch { rule, allow: false })
     }
 
     // -----------------------------------------------------------------------
@@ -421,6 +465,17 @@ pub fn registry_matches(handle: i32, host: &str) -> bool {
         Err(_) => return false,
     };
     engine.matches_host(host)
+}
+
+pub fn registry_match_rule(handle: i32, host: &str) -> Option<(String, bool)> {
+    let engine = match registry().read() {
+        Ok(map) => match map.get(&handle) {
+            Some(e) => Arc::clone(e),
+            None => return None,
+        },
+        Err(_) => return None,
+    };
+    engine.match_rule(host).map(|m| (m.rule, m.allow))
 }
 
 pub fn registry_stats(handle: i32) -> (usize, usize, usize) {

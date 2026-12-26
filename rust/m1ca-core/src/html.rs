@@ -227,6 +227,74 @@ fn find_bytes(haystack: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
         .map(|p| p + from)
 }
 
+/// URLs referenced by resource-bearing attributes, for the dry-run preview.
+/// Pure scan of the tag stream — no regex, no allocation per attribute.
+pub fn extract_resource_urls(html: &str) -> Vec<String> {
+    let bytes = html.as_bytes();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        if bytes[i..].starts_with(b"<!--") {
+            match find_bytes(bytes, i + 4, b"-->") {
+                Some(end) => {
+                    i = end + 3;
+                    continue;
+                }
+                None => break,
+            }
+        }
+        let tag_end = match find_byte(bytes, i + 1, b'>') {
+            Some(end) => end,
+            None => break,
+        };
+        let inner = &html[i + 1..tag_end];
+        if !inner.trim_start().starts_with('/') {
+            for attr in ["src", "href", "data-src", "poster"] {
+                if let Some(v) = attr_value(inner, attr) {
+                    let v = v.trim();
+                    if !v.is_empty() && !v.starts_with('#') && !v.starts_with("javascript:") && !v.starts_with("data:") {
+                        out.push(v.to_string());
+                    }
+                }
+            }
+        }
+        i = tag_end + 1;
+    }
+    out
+}
+
+fn attr_value(tag: &str, name: &str) -> Option<String> {
+    let lower = tag.to_ascii_lowercase();
+    let needle = format!("{}=", name);
+    let mut from = 0usize;
+    while let Some(rel) = lower[from..].find(&needle) {
+        let pos = from + rel;
+        let before_ok = pos == 0 || lower.as_bytes()[pos - 1].is_ascii_whitespace();
+        if before_ok {
+            let rest = &tag[pos + needle.len()..];
+            let trimmed = rest.trim_start();
+            let quote = trimmed.chars().next()?;
+            if quote == '"' || quote == '\'' {
+                let inner = &trimmed[1..];
+                if let Some(endq) = inner.find(quote) {
+                    return Some(inner[..endq].to_string());
+                }
+            } else {
+                let end = trimmed
+                    .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
+                    .unwrap_or(trimmed.len());
+                return Some(trimmed[..end].to_string());
+            }
+        }
+        from = pos + needle.len();
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

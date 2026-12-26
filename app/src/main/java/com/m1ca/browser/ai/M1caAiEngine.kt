@@ -488,6 +488,56 @@ object M1caAiEngine {
         return if (out.length > maxChars) out.take(maxChars) + "…" else out
     }
 
+    data class RedactionDiff(
+        val before: String,
+        val after: String,
+        val urlsTrimmed: Int,
+        val tokensMasked: Int,
+        val truncated: Boolean
+    ) {
+        val changed: Boolean get() = urlsTrimmed > 0 || tokensMasked > 0 || truncated
+    }
+
+    /**
+     * What redaction would remove, item by item — the user-facing proof that the
+     * context leaving the device is trimmed, not just a claim that it is.
+     */
+    fun redactionDiff(text: String, maxChars: Int = 2000): RedactionDiff {
+        val urlRe = Regex("https?://[^\\s)\"']+")
+        val tokenRe = Regex("\\b[A-Za-z0-9_-]{32,}\\b")
+        val bearerRe = Regex("(?i)bearer\\s+[A-Za-z0-9._~+/=-]{8,}")
+
+        val urlsTrimmed = urlRe.findAll(text).count { m ->
+            val raw = m.value
+            raw.contains('?') || raw.contains('#')
+        }
+        val tokensMasked = tokenRe.findAll(text).count() + bearerRe.findAll(text).count()
+        val clipped = if (text.length > maxChars) text.take(maxChars) + "…" else text
+        val after = redactText(text, maxChars)
+
+        return RedactionDiff(
+            before = clipped,
+            after = after,
+            urlsTrimmed = urlsTrimmed,
+            tokensMasked = tokensMasked,
+            truncated = text.length > maxChars
+        )
+    }
+
+    /** Plain-text version of the diff for the confirmation sheet. */
+    fun buildRedactionDiffText(text: String, maxChars: Int = 2000): String {
+        val d = redactionDiff(text, maxChars)
+        if (!d.changed) return "Nothing to redact — the payload is already clean."
+        val sb = StringBuilder()
+        sb.append("redaction: ")
+        sb.append("${d.urlsTrimmed} url(s) stripped of query/fragment, ")
+        sb.append("${d.tokensMasked} token(s) masked")
+        if (d.truncated) sb.append(", truncated to $maxChars chars")
+        sb.append("\n\n— before —\n").append(d.before)
+        sb.append("\n\n— after —\n").append(d.after)
+        return sb.toString()
+    }
+
     @Volatile
     private var lastByokCallAt: Long = 0L
 

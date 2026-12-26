@@ -57,9 +57,9 @@ object AntiFingerprint {
         return headers
     }
 
-    fun buildShieldScript(antiFingerprint: Boolean, blockPopups: Boolean): String {
+    fun buildShieldScript(antiFingerprint: Boolean, blockPopups: Boolean, tabSalt: Int = 0): String {
         if (!antiFingerprint && !blockPopups) return ""
-        val seed = sessionNoiseSeed
+        val seed = if (tabSalt != 0) ((sessionNoiseSeed xor tabSalt) and 0xFF).coerceAtLeast(1) else sessionNoiseSeed
         val cores = spoofedCores
         val memory = spoofedMemory
         val sb = StringBuilder(1800)

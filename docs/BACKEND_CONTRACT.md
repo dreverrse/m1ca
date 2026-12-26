@@ -69,7 +69,7 @@ The split is by directory, not by feature. Neither side edits the other's tree.
 
 ### Invariants the backend holds
 
-1. **One door for the network.** Only four files may call `openConnection()` or construct an `HttpURLConnection`: `privacy/BlocklistUpdater.kt`, `download/TurboDownloadManager.kt`, `data/LiveFeedsEngine.kt`, `ai/M1caAiEngine.kt`. CI runs a grep gate on every push and fails if a fifth file appears. Every other request must go through `RequestGate.decide(...)`.
+1. **One door for the network.** Only five files may call `openConnection()` or construct an `HttpURLConnection`: `privacy/BlocklistUpdater.kt`, `privacy/PageDryRun.kt`, `download/TurboDownloadManager.kt`, `data/LiveFeedsEngine.kt`, `ai/M1caAiEngine.kt`. CI runs a grep gate on every push and fails if a sixth file appears. Every other request must go through `RequestGate.decide(...)`.
 2. **The UI never opens a socket.** Not in a composable, not in a screen, not in a ViewModel.
 3. **Native handle is a resource.** The Rust blocklist trie is compiled once behind an `Int` handle (`M1caRustCore.blocklistCreate`) and released when replaced. Never compile per request.
 4. **Silence is failure.** Every native entry point returns `null` when the `.so` is missing and the Kotlin fallback takes over. `verifyNativeLibs` fails the CI build when `libm1ca_core.so` is absent for either ABI.
@@ -91,3 +91,28 @@ Current count: 89 controller members, 8 engine methods, 9 config fields. A renam
 3. Add one line to sections 1–3 of this document.
 
 No verbal handoff — if it is not in this file, it did not happen.
+
+---
+
+## 5. Trust surface — backend API ready for the UI
+
+All of these are plain functions returning plain data; the UI only has to render them.
+
+| Feature | Backend entry point | Shape |
+|---|---|---|
+| Block attribution | `AuditLog.Entry.rule`, `adBlockEngine.ruleFor(host)` | rule string, `""` when a heuristic matched rather than a rule |
+| Session receipt | `AuditLog.verifyChain()`, `controller.sessionReceipt()`, `controller.auditChainVerified()` | `ChainCheck(valid, entries, truncatedAtHead, brokenAt)` |
+| Redaction diff | `M1caAiEngine.redactionDiff(text)`, `buildRedactionDiffText(text)` | `RedactionDiff(before, after, urlsTrimmed, tokensMasked, truncated)` |
+| Third-party map | `ThirdPartyMap.summaryFor(host)`, `controller.thirdPartySummaryForActiveTab()` | `Summary(pageHost, totalRequests, thirdPartyHosts, blockedHosts, rows)`; `Row(host, isThirdParty, blocked, count)` |
+| Dry run | `PageDryRun.preview(url, config, engine)`, `controller.dryRunUrl(url) { report -> }` | `Report(url, totalResources, blocked, upgraded, consentNeeded, blockedHosts, error)` |
+| Per-tab identity | `TabIdentity.saltFor(tabId)`, `TabIdentity.switchTo(tabId)` | salt is already folded into canvas noise; jar swap happens in `selectTab` |
+| Inspect | `controller.activateInspectMode()`, `readInspectedElement { json }`, `inspectNetworkRows()`, `inspectConsole { json }`, `runConsoleExpression(e) { }` | element JSON: `tag,id,classes,width,height,top,left,position,display,zIndex,fontSize,color,background,text,src,path` |
+| Click-ad shield | `PopupShield.buildJs(blockPopups, pageHost)` (injected in `onPageFinished`) | counter in `window.__m1caPopupBlocked`, read by `PopupShield.READ_COUNT_JS` |
+
+Notes the UI can rely on:
+
+- `AuditLog.Entry.rule` is filled only for `BLOCKED_BY_LIST`; heuristics leave it empty.
+- `ChainCheck.truncatedAtHead == true` means the ring dropped old entries — not tampering.
+- `TabIdentity.switchTo` must run before the incoming tab can issue a request (it is already called in `selectTab`).
+- `PageDryRun` does real I/O on a background thread; never call `preview()` on the main thread.
+- `PopupShield` only runs when `config.blockPopups` is on; it is independent of the CSS cosmetic filter.

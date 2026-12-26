@@ -20,7 +20,7 @@ pub mod summarize;
 pub use blocklist::{Blocklist, RuleFormat};
 pub use cosmetic::cosmetic_css_for_host;
 pub use feed::parse_feed_rust;
-pub use html::extract_readable_rust;
+pub use html::{extract_readable_rust, extract_resource_urls};
 pub use sanitizer::sanitize_url_rust;
 pub use summarize::{analyze_article_rust, summarize_text_rust};
 
@@ -116,5 +116,37 @@ mod tests {
         assert!(css.contains(".ad-banner"));
         assert!(css.contains(".sponsor"));
         assert!(!css.contains(".x"));
+    }
+
+    #[test]
+    fn match_rule_reports_which_rule_fired() {
+        let engine = Blocklist::from_text("||doubleclick.net^\n||ads.example.org^\n", RuleFormat::Abp);
+        let m = engine.match_rule("ad.g.doubleclick.net").expect("should match");
+        assert_eq!(m.rule, "doubleclick.net");
+        assert!(!m.allow);
+        assert!(engine.match_rule("google.com").is_none());
+    }
+
+    #[test]
+    fn match_rule_reports_allowlist() {
+        let engine = Blocklist::from_text("||example.com^\n@@||good.example.com^\n", RuleFormat::Abp);
+        let m = engine.match_rule("good.example.com").expect("allowlisted");
+        assert!(m.allow);
+        assert_eq!(m.rule, "good.example.com");
+    }
+
+    #[test]
+    fn extract_resource_urls_finds_assets() {
+        let html = r##"<html><head><link rel="stylesheet" href="https://a.test/x.css">
+            <script src="https://a.test/x.js"></script></head>
+            <body><img src="https://ads.test/pixel.gif" data-src="https://a.test/lazy.jpg">
+            <a href="#top">anchor</a><a href="javascript:void(0)">js</a></body></html>"##;
+        let urls = extract_resource_urls(html);
+        assert!(urls.iter().any(|u| u == "https://a.test/x.css"));
+        assert!(urls.iter().any(|u| u == "https://a.test/x.js"));
+        assert!(urls.iter().any(|u| u == "https://ads.test/pixel.gif"));
+        assert!(urls.iter().any(|u| u == "https://a.test/lazy.jpg"));
+        assert!(!urls.iter().any(|u| u.starts_with('#')));
+        assert!(!urls.iter().any(|u| u.starts_with("javascript:")));
     }
 }

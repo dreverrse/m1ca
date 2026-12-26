@@ -5,7 +5,7 @@
 use crate::blocklist::{self, Blocklist, RuleFormat};
 use crate::cosmetic::cosmetic_css_for_host;
 use crate::feed::parse_feed_rust;
-use crate::html::extract_readable_rust;
+use crate::html::{extract_readable_rust, extract_resource_urls};
 use crate::sanitizer::sanitize_url_rust;
 use crate::summarize::{analyze_article_rust, summarize_text_rust};
 
@@ -279,4 +279,39 @@ pub extern "system" fn Java_com_m1ca_browser_nativecore_M1caRustCore_nativeBlock
         Some(engine) => blocklist::registry_insert(engine),
         None => 0,
     }
+}
+
+/// "block|rule" or "allow|rule", empty string when nothing matched.
+#[no_mangle]
+pub extern "system" fn Java_com_m1ca_browser_nativecore_M1caRustCore_nativeBlocklistMatchRule(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jint,
+    host: JString,
+) -> jstring {
+    let host_str = match take_string(&mut env, &host) {
+        Some(v) => v,
+        None => return new_jstring(&mut env, String::new()),
+    };
+    match blocklist::registry_match_rule(handle, &host_str) {
+        Some((rule, allow)) => new_jstring(
+            &mut env,
+            format!("{}|{}", if allow { "allow" } else { "block" }, rule),
+        ),
+        None => new_jstring(&mut env, String::new()),
+    }
+}
+
+/// Newline-separated resource URLs referenced by an HTML document.
+#[no_mangle]
+pub extern "system" fn Java_com_m1ca_browser_nativecore_M1caRustCore_nativeExtractResourceUrls(
+    mut env: JNIEnv,
+    _class: JClass,
+    raw_html: JString,
+) -> jstring {
+    let html = match take_string(&mut env, &raw_html) {
+        Some(v) => v,
+        None => return std::ptr::null_mut(),
+    };
+    new_jstring(&mut env, extract_resource_urls(&html).join("\n"))
 }

@@ -68,6 +68,12 @@ object M1caRustCore {
     @JvmStatic
     private external fun nativeBlocklistFromBinary(base64Bin: String): Int
 
+    @JvmStatic
+    private external fun nativeBlocklistMatchRule(handle: Int, host: String): String
+
+    @JvmStatic
+    private external fun nativeExtractResourceUrls(rawHtml: String): String
+
     // --- typed wrappers ------------------------------------------------------
 
     fun matchBlockedDomain(host: String, blocklistBlob: String): Boolean? {
@@ -180,5 +186,29 @@ object M1caRustCore {
         if (!isRustLoaded) return null
         val handle = runCatching { nativeBlocklistFromBinary(base64Bin) }.getOrNull() ?: return null
         return handle.takeIf { it > 0 }
+    }
+
+    /**
+     * Rule that matched a host, as (rule, allowed). Null when nothing matched or
+     * when the native engine is unavailable. Empty rule string means no match.
+     */
+    fun blocklistMatchRule(handle: Int, host: String): Pair<String, Boolean>? {
+        if (!isRustLoaded || handle <= 0) return null
+        val raw = runCatching { nativeBlocklistMatchRule(handle, host) }.getOrNull() ?: return null
+        if (raw.isEmpty()) return null
+        val sep = raw.indexOf('|')
+        if (sep <= 0) return null
+        val kind = raw.substring(0, sep)
+        val rule = raw.substring(sep + 1)
+        if (rule.isEmpty()) return null
+        return rule to (kind == "allow")
+    }
+
+    /** URLs referenced by src/href/data-src/poster in an HTML document, one per line. */
+    fun extractResourceUrls(html: String): List<String>? {
+        if (!isRustLoaded) return null
+        val raw = runCatching { nativeExtractResourceUrls(html) }.getOrNull() ?: return null
+        if (raw.isEmpty()) return emptyList()
+        return raw.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
     }
 }
