@@ -1,3 +1,5 @@
+import java.io.File
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -22,9 +24,9 @@ android {
 
     signingConfigs {
         val envPath = System.getenv("M1CA_KEYSTORE_PATH")
-        if (!envPath.isNullOrBlank() && java.io.File(envPath).exists()) {
+        if (!envPath.isNullOrBlank() && File(envPath).exists()) {
             create("release") {
-                storeFile = java.io.File(envPath)
+                storeFile = File(envPath)
                 storePassword = System.getenv("M1CA_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("M1CA_KEY_ALIAS")
                 keyPassword = System.getenv("M1CA_KEY_PASSWORD")
@@ -96,28 +98,6 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
-}
-
-/**
- * Release signing from the environment:
- *   M1CA_KEYSTORE_PATH, M1CA_KEYSTORE_PASSWORD, M1CA_KEY_ALIAS, M1CA_KEY_PASSWORD
- * Returns null when any of them is missing, so the caller can fall back to debug.
- */
-fun releaseSigningConfig(): org.gradle.api.signing.SigningConfig? {
-    val path = System.getenv("M1CA_KEYSTORE_PATH") ?: return null
-    val storePassword = System.getenv("M1CA_KEYSTORE_PASSWORD") ?: return null
-    val alias = System.getenv("M1CA_KEY_ALIAS") ?: return null
-    val keyPassword = System.getenv("M1CA_KEY_PASSWORD") ?: return null
-    if (path.isBlank() || !java.io.File(path).exists()) {
-        logger.warn("m1ca: M1CA_KEYSTORE_PATH set but the file does not exist — falling back to the debug key")
-        return null
-    }
-    val cfg = signingConfigs.create("release")
-    cfg.storeFile = java.io.File(path)
-    cfg.storePassword = storePassword
-    cfg.keyAlias = alias
-    cfg.keyPassword = keyPassword
-    return cfg
 }
 
 /**
