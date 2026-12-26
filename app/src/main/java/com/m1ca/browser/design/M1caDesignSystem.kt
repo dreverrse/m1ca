@@ -3,7 +3,7 @@ package com.m1ca.browser.design
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,7 +11,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -29,10 +30,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -44,6 +48,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.m1ca.browser.R
 
+/**
+ * Clean iPhone / iOS 18 Design System — 100% SOLID colors, ZERO gradients, ZERO visual noise.
+ */
 @Immutable
 data class M1caPalette(
     val isDark: Boolean,
@@ -77,132 +84,109 @@ data class M1caPalette(
     val textSecondary: Color,
     val textMuted: Color,
     val studioBackdropBrush: Brush,
-    val glassSheenTop: Color,
     val ambientShadow: Color,
     val spotShadow: Color,
     val dockSurface: Color,
-    val dockTopHighlight: Color,
-    val dockBottomTint: Color,
     val dockBorder: Color,
     val dockActiveIcon: Color,
     val dockInactiveIcon: Color,
     val dockActiveDot: Color,
-    val searchOverlayScrim: Color
+    val searchOverlayScrim: Color,
+    val divider: Color
 )
 
 /**
- * Light Mode — Blue & White Studio Liquid Glass (matched directly to the m1ca logo).
+ * Light Mode — Clean Solid iPhone White & iOS Grouped Gray (#F2F2F7 + #FFFFFF + #007AFF).
  */
 val LightM1caPalette = M1caPalette(
     isDark = false,
-    canvas = Color(0xFFF1F7FF),
-    canvasTopSky = Color(0xFFD6E8FF),
-    canvasDeep = Color(0xFFE4EFFD),
+    canvas = Color(0xFFF2F2F7),
+    canvasTopSky = Color(0xFFF2F2F7),
+    canvasDeep = Color(0xFFE5E5EA),
     elevatedSurface = Color(0xFFFFFFFF),
-    smokeGlass = Color(0xCCFFFFFF),
-    smokeGlassStrong = Color(0xEBFFFFFF),
-    smokeGlassSubtle = Color(0x99FFFFFF),
-    capsuleGlass = Color(0xB8FFFFFF),
-    glassBorder = Color(0x242563EB),
-    glassBorderStrong = Color(0x4D2563EB),
-    glassBorderSubtle = Color(0x162563EB),
-    specularHighlight = Color(0xE0FFFFFF),
-    pureWhite = Color(0xFF2563EB),
+    smokeGlass = Color(0xFFFFFFFF),
+    smokeGlassStrong = Color(0xFFFFFFFF),
+    smokeGlassSubtle = Color(0xFFEBEBF0),
+    capsuleGlass = Color(0xFFFFFFFF),
+    glassBorder = Color(0x14000000),
+    glassBorderStrong = Color(0x22000000),
+    glassBorderSubtle = Color(0x0D000000),
+    specularHighlight = Color(0xFFFFFFFF),
+    pureWhite = Color(0xFF007AFF),
     onWhite = Color(0xFFFFFFFF),
     pureSurfaceWhite = Color(0xFFFFFFFF),
-    whiteGlassFill = Color(0x162563EB),
-    skyBlue = Color(0xFF2563EB),
-    skyBlueSoft = Color(0xFF1D4ED8),
-    skyBlueLight = Color(0xFF60A5FA),
-    skyBlueFill = Color(0x1A2563EB),
-    skyBlueBorder = Color(0x4A2563EB),
-    emerald = Color(0xFF059669),
-    emeraldFill = Color(0x1C059669),
-    amber = Color(0xFFD97706),
-    danger = Color(0xFFDC2626),
-    dangerFill = Color(0x18DC2626),
-    textPrimary = Color(0xFF071226),
-    textSecondary = Color(0xFF475B78),
-    textMuted = Color(0xFF7B8FA8),
-    studioBackdropBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color(0xFFD4E7FF),
-            Color(0xFFEAF3FF),
-            Color(0xFFF7FAFF),
-            Color(0xFFFFFFFF)
-        )
-    ),
-    glassSheenTop = Color(0x88FFFFFF),
-    ambientShadow = Color(0x302563EB),
-    spotShadow = Color(0x261E40AF),
-    dockSurface = Color(0xE0F6FAFF),
-    dockTopHighlight = Color(0xAAFFFFFF),
-    dockBottomTint = Color(0x44CBE2FF),
-    dockBorder = Color(0xF0FFFFFF),
-    dockActiveIcon = Color(0xFF2563EB),
-    dockInactiveIcon = Color(0x8A071226),
-    dockActiveDot = Color(0xFF2563EB),
-    searchOverlayScrim = Color(0xD8EBF4FF)
+    whiteGlassFill = Color(0x14007AFF),
+    skyBlue = Color(0xFF007AFF),
+    skyBlueSoft = Color(0xFF0066D6),
+    skyBlueLight = Color(0xFF5AC8FA),
+    skyBlueFill = Color(0x16007AFF),
+    skyBlueBorder = Color(0x36007AFF),
+    emerald = Color(0xFF34C759),
+    emeraldFill = Color(0x1A34C759),
+    amber = Color(0xFFFF9500),
+    danger = Color(0xFFFF3B30),
+    dangerFill = Color(0x16FF3B30),
+    textPrimary = Color(0xFF111111),
+    textSecondary = Color(0xFF6E6E73),
+    textMuted = Color(0xFF8E8E93),
+    studioBackdropBrush = SolidColor(Color(0xFFF2F2F7)),
+    ambientShadow = Color(0x16000000),
+    spotShadow = Color(0x14000000),
+    dockSurface = Color(0xFFFFFFFF),
+    dockBorder = Color(0x18000000),
+    dockActiveIcon = Color(0xFF007AFF),
+    dockInactiveIcon = Color(0xFF8E8E93),
+    dockActiveDot = Color(0xFF007AFF),
+    searchOverlayScrim = Color(0xFFF2F2F7),
+    divider = Color(0x16000000)
 )
 
 /**
- * Dark Mode — Midnight Navy Blue & Ice Glass (night counterpart of the m1ca logo + iPhone dark dock).
+ * Dark Mode — Clean Solid iPhone True OLED Black (#000000 + #1C1C1E + #0A84FF).
  */
 val DarkM1caPalette = M1caPalette(
     isDark = true,
-    canvas = Color(0xFF070F1E),
-    canvasTopSky = Color(0xFF0D1C36),
-    canvasDeep = Color(0xFF0D1729),
-    elevatedSurface = Color(0xFF111F38),
-    smokeGlass = Color(0xCC111D33),
-    smokeGlassStrong = Color(0xEB152440),
-    smokeGlassSubtle = Color(0x99101B30),
-    capsuleGlass = Color(0xCC15233D),
-    glassBorder = Color(0x2960A5FA),
-    glassBorderStrong = Color(0x5460A5FA),
-    glassBorderSubtle = Color(0x1A93C5FD),
-    specularHighlight = Color(0x38FFFFFF),
-    pureWhite = Color(0xFF3B82F6),
+    canvas = Color(0xFF000000),
+    canvasTopSky = Color(0xFF000000),
+    canvasDeep = Color(0xFF2C2C2E),
+    elevatedSurface = Color(0xFF1C1C1E),
+    smokeGlass = Color(0xFF1C1C1E),
+    smokeGlassStrong = Color(0xFF1C1C1E),
+    smokeGlassSubtle = Color(0xFF2C2C2E),
+    capsuleGlass = Color(0xFF1C1C1E),
+    glassBorder = Color(0xFF2C2C2E),
+    glassBorderStrong = Color(0xFF3A3A3C),
+    glassBorderSubtle = Color(0xFF242426),
+    specularHighlight = Color(0xFF3A3A3C),
+    pureWhite = Color(0xFF0A84FF),
     onWhite = Color(0xFFFFFFFF),
     pureSurfaceWhite = Color(0xFFFFFFFF),
-    whiteGlassFill = Color(0x1E60A5FA),
-    skyBlue = Color(0xFF60A5FA),
-    skyBlueSoft = Color(0xFF93C5FD),
-    skyBlueLight = Color(0xFFBFDBFE),
-    skyBlueFill = Color(0x2260A5FA),
-    skyBlueBorder = Color(0x5260A5FA),
-    emerald = Color(0xFF34D399),
-    emeraldFill = Color(0x2034D399),
-    amber = Color(0xFFFBBF24),
-    danger = Color(0xFFF87171),
-    dangerFill = Color(0x22F87171),
-    textPrimary = Color(0xFFF3F8FF),
-    textSecondary = Color(0xFF9EB3CF),
-    textMuted = Color(0xFF6E84A3),
-    studioBackdropBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color(0xFF0D1B35),
-            Color(0xFF091326),
-            Color(0xFF060D1B),
-            Color(0xFF050A14)
-        )
-    ),
-    glassSheenTop = Color(0x1EFFFFFF),
-    ambientShadow = Color(0x70000000),
-    spotShadow = Color(0x55000000),
-    dockSurface = Color(0xDC111928),
-    dockTopHighlight = Color(0x26FFFFFF),
-    dockBottomTint = Color(0x223B82F6),
-    dockBorder = Color(0x36FFFFFF),
+    whiteGlassFill = Color(0x200A84FF),
+    skyBlue = Color(0xFF0A84FF),
+    skyBlueSoft = Color(0xFF64D2FF),
+    skyBlueLight = Color(0xFF64D2FF),
+    skyBlueFill = Color(0x240A84FF),
+    skyBlueBorder = Color(0x480A84FF),
+    emerald = Color(0xFF30D158),
+    emeraldFill = Color(0x2030D158),
+    amber = Color(0xFFFF9F0A),
+    danger = Color(0xFFFF453A),
+    dangerFill = Color(0x20FF453A),
+    textPrimary = Color(0xFFFFFFFF),
+    textSecondary = Color(0xFF8E8E93),
+    textMuted = Color(0xFF636366),
+    studioBackdropBrush = SolidColor(Color(0xFF000000)),
+    ambientShadow = Color(0x40000000),
+    spotShadow = Color(0x33000000),
+    dockSurface = Color(0xFF1C1C1E),
+    dockBorder = Color(0xFF2C2C2E),
     dockActiveIcon = Color(0xFFFFFFFF),
-    dockInactiveIcon = Color(0x88C4D4EB),
-    dockActiveDot = Color(0xFFFFFFFF),
-    searchOverlayScrim = Color(0xDC070D19)
+    dockInactiveIcon = Color(0xFF636366),
+    dockActiveDot = Color(0xFF0A84FF),
+    searchOverlayScrim = Color(0xFF000000),
+    divider = Color(0xFF2C2C2E)
 )
 
-/**
- * Reactive m1ca Color Tokens — instantly updates every screen when Light ↔ Dark mode toggles.
- */
 object M1caColors {
     var activePalette by mutableStateOf(LightM1caPalette)
         private set
@@ -244,13 +228,12 @@ object M1caColors {
     val TextMuted: Color get() = activePalette.textMuted
     val StudioBackdropBrush: Brush get() = activePalette.studioBackdropBrush
     val DockSurface: Color get() = activePalette.dockSurface
-    val DockTopHighlight: Color get() = activePalette.dockTopHighlight
-    val DockBottomTint: Color get() = activePalette.dockBottomTint
     val DockBorder: Color get() = activePalette.dockBorder
     val DockActiveIcon: Color get() = activePalette.dockActiveIcon
     val DockInactiveIcon: Color get() = activePalette.dockInactiveIcon
     val DockActiveDot: Color get() = activePalette.dockActiveDot
     val SearchOverlayScrim: Color get() = activePalette.searchOverlayScrim
+    val Divider: Color get() = activePalette.divider
 }
 
 object M1caSpacing {
@@ -260,14 +243,14 @@ object M1caSpacing {
     val lg = 16.dp
     val xl = 20.dp
     val xxl = 28.dp
-    val FloatingNavClearance = 104.dp
+    val FloatingNavClearance = 98.dp
 }
 
 object M1caRadius {
     val sm = 12.dp
-    val md = 18.dp
-    val lg = 24.dp
-    val sheet = 28.dp
+    val md = 16.dp
+    val lg = 22.dp
+    val sheet = 26.dp
     val capsule = 999.dp
 }
 
@@ -310,7 +293,7 @@ fun Modifier.springClickable(
 }
 
 /**
- * Zero-Glitch Adaptive Liquid Glass Box — crisp frosted sheen in both Light & Dark Mode at 60-120fps.
+ * Clean Solid iOS Surface Box — ZERO gradient, ZERO sheen, crisp hairline border.
  */
 @Composable
 fun SmokedGlassBox(
@@ -318,52 +301,86 @@ fun SmokedGlassBox(
     shape: Shape = RoundedCornerShape(M1caRadius.md),
     surfaceColor: Color = M1caColors.SmokeGlass,
     borderColor: Color = M1caColors.GlassBorder,
-    shadowElevation: Dp = 8.dp,
+    shadowElevation: Dp = 0.dp,
     useBackdropBlur: Boolean = false,
-    blurRadius: Dp = 18.dp,
+    blurRadius: Dp = 0.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
     val palette = M1caColors.activePalette
-    val sheenBrush = remember(palette.isDark) {
-        Brush.verticalGradient(
-            colors = listOf(palette.glassSheenTop, Color.Transparent)
-        )
-    }
+    val effectiveElevation = if (shadowElevation > 0.dp && !palette.isDark) shadowElevation.coerceAtMost(4.dp) else 0.dp
     Box(
         modifier = modifier
-            .shadow(
-                elevation = shadowElevation,
-                shape = shape,
-                ambientColor = palette.ambientShadow,
-                spotColor = palette.spotShadow
+            .then(
+                if (effectiveElevation > 0.dp) {
+                    Modifier.shadow(
+                        elevation = effectiveElevation,
+                        shape = shape,
+                        ambientColor = palette.ambientShadow,
+                        spotColor = palette.spotShadow
+                    )
+                } else Modifier
             )
             .clip(shape)
             .background(surfaceColor)
-            .border(1.dp, borderColor, shape)
-    ) {
-        Box(modifier = Modifier.matchParentSize().background(sheenBrush))
-        content()
+            .border(0.75.dp, borderColor, shape),
+        content = content
+    )
+}
+
+/**
+ * Pure Transparent Backgroundless m1ca Stepped-M Vector Emblem (no box, no background!).
+ */
+@Composable
+fun M1caLogoMark(
+    height: Dp = 36.dp,
+    tint: Color = M1caColors.TextPrimary,
+    modifier: Modifier = Modifier
+) {
+    val width = height * 1.62f
+    Canvas(modifier = modifier.width(width).height(height)) {
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            moveTo(w * 0.04f, h * 0.94f)
+            lineTo(w * 0.04f, h * 0.48f)
+            lineTo(w * 0.21f, h * 0.48f)
+            lineTo(w * 0.21f, h * 0.08f)
+            lineTo(w * 0.37f, h * 0.08f)
+            lineTo(w * 0.56f, h * 0.54f)
+            lineTo(w * 0.56f, h * 0.08f)
+            lineTo(w * 0.72f, h * 0.08f)
+            lineTo(w * 0.96f, h * 0.66f)
+            lineTo(w * 0.96f, h * 0.94f)
+            lineTo(w * 0.80f, h * 0.94f)
+            lineTo(w * 0.61f, h * 0.48f)
+            lineTo(w * 0.61f, h * 0.94f)
+            lineTo(w * 0.46f, h * 0.94f)
+            lineTo(w * 0.28f, h * 0.52f)
+            lineTo(w * 0.28f, h * 0.80f)
+            lineTo(w * 0.20f, h * 0.94f)
+            close()
+        }
+        val paint = Paint().apply {
+            color = tint
+            isAntiAlias = true
+            pathEffect = PathEffect.cornerPathEffect(h * 0.09f)
+        }
+        drawIntoCanvas { canvas ->
+            canvas.drawPath(path, paint)
+        }
     }
 }
 
+/**
+ * Drop-in logo helper — now renders the clean transparent m1ca emblem with zero background!
+ */
 @Composable
 fun M1caLogoBadge(
     size: Dp = 44.dp,
     cornerRadius: Dp = 13.dp,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(cornerRadius)
-    val palette = M1caColors.activePalette
-    Image(
-        painter = painterResource(id = R.drawable.m1ca_logo),
-        contentDescription = "m1ca logo",
-        contentScale = ContentScale.Crop,
-        modifier = modifier
-            .size(size)
-            .shadow(10.dp, shape, ambientColor = palette.ambientShadow, spotColor = palette.spotShadow)
-            .clip(shape)
-            .border(1.dp, if (palette.isDark) Color(0x44FFFFFF) else Color.White.copy(alpha = 0.85f), shape)
-    )
+    M1caLogoMark(height = size * 0.72f, tint = M1caColors.TextPrimary, modifier = modifier)
 }
 
 private fun buildM1caTypography(p: M1caPalette): Typography = Typography(
@@ -377,10 +394,10 @@ private fun buildM1caTypography(p: M1caPalette): Typography = Typography(
     ),
     headlineMedium = TextStyle(
         fontFamily = PlusJakartaFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
-        letterSpacing = (-0.35).sp,
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.4).sp,
         color = p.textPrimary
     ),
     titleLarge = TextStyle(
@@ -394,7 +411,7 @@ private fun buildM1caTypography(p: M1caPalette): Typography = Typography(
     titleMedium = TextStyle(
         fontFamily = PlusJakartaFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 14.5.sp,
+        fontSize = 15.sp,
         lineHeight = 20.sp,
         letterSpacing = (-0.15).sp,
         color = p.textPrimary
@@ -402,7 +419,7 @@ private fun buildM1caTypography(p: M1caPalette): Typography = Typography(
     bodyLarge = TextStyle(
         fontFamily = PlusJakartaFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 14.5.sp,
+        fontSize = 15.sp,
         lineHeight = 21.sp,
         color = p.textPrimary
     ),
@@ -410,7 +427,7 @@ private fun buildM1caTypography(p: M1caPalette): Typography = Typography(
         fontFamily = PlusJakartaFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
-        lineHeight = 18.5.sp,
+        lineHeight = 18.sp,
         color = p.textSecondary
     ),
     labelLarge = TextStyle(
@@ -430,9 +447,9 @@ private fun buildM1caTypography(p: M1caPalette): Typography = Typography(
     labelSmall = TextStyle(
         fontFamily = PlusJakartaFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 10.5.sp,
+        fontSize = 11.sp,
         lineHeight = 13.sp,
-        letterSpacing = 0.2.sp,
+        letterSpacing = 0.15.sp,
         color = p.textMuted
     )
 )

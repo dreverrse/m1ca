@@ -21,7 +21,10 @@ data class WeatherSnapshot(
     val temperatureC: Int,
     val condition: String,
     val windKmh: Int,
-    val isLive: Boolean
+    val isLive: Boolean,
+    val weatherCode: Int = 1,
+    val isDay: Boolean = true,
+    val isAutoDetected: Boolean = true
 )
 
 @Immutable
@@ -34,10 +37,12 @@ data class AiNewsItem(
 )
 
 /**
- * Privacy-preserving live Weather (Open-Meteo, zero API key, zero GPS permission!)
- * and live AI News RSS feed fetcher (public feeds, zero tracking).
+ * Privacy-preserving auto-detect Weather (IP geolocation + Open-Meteo, zero GPS permission!)
+ * and RSS feed parser.
  */
 object LiveFeedsEngine {
+
+    const val AUTO_CITY = "AUTO"
 
     val CITY_PRESETS = listOf(
         CityPreset("Jakarta", -6.2088, 106.8456),
@@ -72,53 +77,77 @@ object LiveFeedsEngine {
             url = "https://www.technologyreview.com/topic/artificial-intelligence/",
             summary = "Developers increasingly combine private local browsing with open reasoning benchmarks for research and software engineering.",
             tag = "Models"
-        ),
-        AiNewsItem(
-            title = "Autonomous Browser Agents Shift From Cloud Sandboxes to Local WebViews",
-            source = "Agent Systems",
-            url = "https://techcrunch.com/category/artificial-intelligence/",
-            summary = "Running agentic extraction locally keeps cookies, tabs, and browsing history strictly inside the user's device.",
-            tag = "AI Agents"
-        ),
-        AiNewsItem(
-            title = "Privacy-First AI Search Engines Gain Traction Among Mobile Users",
-            source = "Web Future",
-            url = "https://search.brave.com",
-            summary = "Independent search indexes and zero-telemetry browsers eliminate cross-site profiling without sacrificing speed.",
-            tag = "Privacy"
         )
     )
 
+    /**
+     * Auto-detects approximate city via lightweight HTTPS IP lookup (no GPS permission required!).
+     */
+    fun autoDetectCity(): CityPreset? {
+        // Primary: ipwho.is (fast, free, HTTPS, no API key)
+        runCatching {
+            val raw = httpGet("https://ipwho.is/") ?: return@runCatching null
+            val obj = JSONObject(raw)
+            if (obj.optBoolean("success", true)) {
+                val city = obj.optString("city", "").ifBlank { obj.optString("region", "") }.trim()
+                val lat = obj.optDouble("latitude", Double.NaN)
+                val lon = obj.optDouble("longitude", Double.NaN)
+                if (city.isNotEmpty() && !lat.isNaN() && !lon.isNaN()) {
+                    return CityPreset(city, lat, lon)
+                }
+            }
+            null
+        }
+        // Fallback: geojs.io
+        return runCatching {
+            val raw = httpGet("https://get.geojs.io/v1/ip/geo.json") ?: return@runCatching null
+            val obj = JSONObject(raw)
+            val city = obj.optString("city", "").ifBlank { obj.optString("region", "") }.trim()
+            val lat = obj.optString("latitude", "").toDoubleOrNull()
+            val lon = obj.optString("longitude", "").toDoubleOrNull()
+            if (city.isNotEmpty() && lat != null && lon != null) CityPreset(city, lat, lon) else null
+        }.getOrNull()
+    }
+
     fun fetchWeather(cityName: String): WeatherSnapshot {
-        val city = CITY_PRESETS.firstOrNull { it.name.equals(cityName, true) } ?: CITY_PRESETS.first()
+        val wantAuto = cityName.isBlank() || cityName.equals(AUTO_CITY, true)
+        val detected = if (wantAuto) autoDetectCity() else null
+        val city = detected
+            ?: CITY_PRESETS.firstOrNull { it.name.equals(cityName, true) }
+            ?: CITY_PRESETS.first()
+
         val endpoint = String.format(
             Locale.ROOT,
-            "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,weather_code,wind_speed_10m&timezone=auto",
+            "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,weather_code,wind_speed_10m,is_day&timezone=auto",
             city.lat,
             city.lon
         )
         return runCatching {
-            val body = httpGet(endpoint) ?: return@runCatching fallbackWeather(city.name)
+            val body = httpGet(endpoint) ?: return@runCatching fallbackWeather(city.name, detected != null)
             val current = JSONObject(body).getJSONObject("current")
             val temp = current.optDouble("temperature_2m", 29.0).toInt()
             val code = current.optInt("weather_code", 1)
             val wind = current.optDouble("wind_speed_10m", 8.0).toInt()
+            val isDay = current.optInt("is_day", 1) == 1
             WeatherSnapshot(
                 city = city.name,
                 temperatureC = temp,
                 condition = weatherCodeToLabel(code),
                 windKmh = wind,
-                isLive = true
+                isLive = true,
+                weatherCode = code,
+                isDay = isDay,
+                isAutoDetected = detected != null
             )
-        }.getOrElse { fallbackWeather(city.name) }
+        }.getOrElse { fallbackWeather(city.name, detected != null) }
     }
 
-    fun fetchAiNews(maxItems: Int = 8): List<AiNewsItem> {
+    fun fetchAiNews(maxItems: Int = 6): List<AiNewsItem> {
         val collected = mutableListOf<AiNewsItem>()
         for ((sourceName, feedUrl) in AI_RSS_FEEDS) {
             if (collected.size >= maxItems) break
             val xml = httpGet(feedUrl) ?: continue
-            val parsed = parseFeedXml(xml, sourceName, maxPerFeed = 3)
+            val parsed = parseFeedXml(xml, sourceName, maxPerFeed = 2)
             collected.addAll(parsed)
         }
         return if (collected.isNotEmpty()) collected.distinctBy { it.title }.take(maxItems) else FALLBACK_AI_NEWS
@@ -154,7 +183,7 @@ object LiveFeedsEngine {
                             title = title,
                             source = sourceName,
                             url = link,
-                            summary = cleanDesc.ifEmpty { "Read full AI report privately inside m1ca." },
+                            summary = cleanDesc.ifEmpty { "Read full report privately inside m1ca." },
                             tag = "AI News"
                         )
                     )
@@ -185,8 +214,8 @@ object LiveFeedsEngine {
     private fun httpGet(urlStr: String): String? = runCatching {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = 6_000
-            readTimeout = 8_000
+            connectTimeout = 5_000
+            readTimeout = 7_000
             setRequestProperty("User-Agent", "Mozilla/5.0 (compatible; m1ca/1.0)")
             setRequestProperty("DNT", "1")
         }
@@ -203,22 +232,25 @@ object LiveFeedsEngine {
             .replace("&nbsp;", " ")
             .replace(Regex("\\s+"), " ")
 
-    private fun fallbackWeather(city: String) = WeatherSnapshot(
+    private fun fallbackWeather(city: String, isAuto: Boolean) = WeatherSnapshot(
         city = city,
         temperatureC = 29,
         condition = "Partly Cloudy",
         windKmh = 9,
-        isLive = false
+        isLive = false,
+        weatherCode = 2,
+        isDay = true,
+        isAutoDetected = isAuto
     )
 
     private fun weatherCodeToLabel(code: Int): String = when (code) {
-        0 -> "Clear Sky"
+        0 -> "Clear"
         1, 2 -> "Partly Cloudy"
-        3 -> "Overcast"
+        3 -> "Cloudy"
         45, 48 -> "Misty"
         51, 53, 55, 61, 63, 65 -> "Rain"
         80, 81, 82 -> "Showers"
-        95, 96, 99 -> "Thunderstorm"
+        95, 96, 99 -> "Storm"
         else -> "Cloudy"
     }
 }

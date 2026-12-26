@@ -163,10 +163,9 @@ class MainActivity : ComponentActivity() {
 
     @Suppress("DEPRECATION")
     private fun applySystemBarsTheme(isDark: Boolean) {
-        val statusColor = if (isDark) 0xFF0D1B35.toInt() else 0xFFD4E7FF.toInt()
-        val navColor = if (isDark) 0xFF050A14.toInt() else 0xFFF5F9FF.toInt()
-        window.statusBarColor = statusColor
-        window.navigationBarColor = navColor
+        val barColor = if (isDark) 0xFF000000.toInt() else 0xFFF2F2F7.toInt()
+        window.statusBarColor = barColor
+        window.navigationBarColor = barColor
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = !isDark
             isAppearanceLightNavigationBars = !isDark

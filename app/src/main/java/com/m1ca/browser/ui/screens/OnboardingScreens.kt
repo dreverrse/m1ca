@@ -414,7 +414,7 @@ fun PrivacyOnboardingScreen(onNext: () -> Unit, onSkip: () -> Unit) {
                     }
                     fill.lineTo(size.width, size.height)
                     fill.close()
-                    drawPath(fill, Brush.verticalGradient(listOf(M1caColors.Emerald.copy(alpha = 0.28f), Color.Transparent)))
+                    drawPath(fill, M1caColors.Emerald.copy(alpha = 0.14f))
                     drawPath(stroke, M1caColors.Emerald, style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round))
                     drawCircle(M1caColors.Emerald, 4.dp.toPx(), Offset(size.width, size.height * pts.last()))
                 }

@@ -33,6 +33,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -57,8 +60,6 @@ import com.m1ca.browser.browser.M1caBrowserController
 import com.m1ca.browser.data.Bookmark
 import com.m1ca.browser.data.LiveFeedsEngine
 import com.m1ca.browser.data.TabSpace
-import com.m1ca.browser.data.VibeMode
-import com.m1ca.browser.design.DuckDuckGoLogoBadge
 import com.m1ca.browser.design.GitHubLogoBadge
 import com.m1ca.browser.design.GoogleLogoBadge
 import com.m1ca.browser.design.IconsaxGlyph
@@ -66,11 +67,12 @@ import com.m1ca.browser.design.IconsaxIcon
 import com.m1ca.browser.design.JetBrainsMonoFamily
 import com.m1ca.browser.design.M1caColors
 import com.m1ca.browser.design.M1caLogoBadge
+import com.m1ca.browser.design.M1caLogoMark
 import com.m1ca.browser.design.M1caRadius
 import com.m1ca.browser.design.M1caSpacing
+import com.m1ca.browser.design.SearchEngineBadge
 import com.m1ca.browser.design.SmokedGlassBox
-import com.m1ca.browser.design.ToolIconBadge
-import com.m1ca.browser.design.WikipediaLogoBadge
+import com.m1ca.browser.design.WeatherConditionIcon
 import com.m1ca.browser.design.YouTubeLogoBadge
 import com.m1ca.browser.design.springClickable
 import com.m1ca.browser.privacy.SearchEngine
@@ -83,17 +85,13 @@ import com.m1ca.browser.ui.components.GlassCapsule
 import com.m1ca.browser.ui.components.GlassCard
 import com.m1ca.browser.ui.components.GlassModal
 import com.m1ca.browser.ui.components.GlassSearchBar
-import com.m1ca.browser.ui.components.M1caFloatingComposer
 import com.m1ca.browser.ui.navigation.M1caScreen
-import java.util.Locale
 
 /**
- * Firefox Desktop (PC) inspired Home Screen:
- * - Top bar: Live Weather Pill (Open-Meteo, no GPS!) + Vibe Mode pill + Burn
- * - Centered Hero: m1ca Logo + Wordmark + Centered Frosted Search Bar (triggers Transparent Blurred Search Overlay)
- * - 4x2 Top Sites / Shortcuts Grid (Google, YouTube, Wikipedia, GitHub, DuckDuckGo, Brave, Split View, X-Ray)
- * - Compact Live Privacy & Data Saved Strip
- * - Editorial "AI Pulse" News Feed (hidden in Study Vibe Mode for zero distraction)
+ * Ultra-Clean iPhone-Style Solid Home Screen (ZERO gradients, ZERO clutter):
+ * - Top bar: Auto-detect live Weather pill with custom iOS weather vector icon + Dark/Light toggle + Burn
+ * - Center Hero: Pure transparent backgroundless m1ca emblem + Direct Search Bar with clickable Search Engine right inside!
+ * - Clean minimal borderless iOS shortcut row (pinned custom bookmarks + quick essentials)
  */
 @Composable
 fun HomeScreen(
@@ -104,364 +102,291 @@ fun HomeScreen(
     val rev = controller.configRevision
     val cfg = controller.config
     val weather = controller.weather
-    val mbSaved = remember(controller.sessionAdsBlocked) {
-        String.format(Locale.ROOT, "%.1f MB", controller.sessionAdsBlocked * 0.085)
-    }
+    val currentEngine = remember(rev) { cfg.searchEngine }
 
+    var searchQuery by remember { mutableStateOf("") }
+    var showEnginePicker by remember { mutableStateOf(false) }
     var showCityModal by remember { mutableStateOf(false) }
-    var showVibeModal by remember { mutableStateOf(false) }
     var showBurnModal by remember { mutableStateOf(false) }
     var showAddBookmarkModal by remember { mutableStateOf(false) }
+
     val pinnedBookmarks = controller.bookmarks.filter { it.pinnedToHome }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.StudioBackdropBrush)
+            .background(M1caColors.Canvas)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = M1caSpacing.lg)
+            .padding(horizontal = M1caSpacing.xl)
     ) {
         Spacer(Modifier.height(14.dp))
 
-        // Top Bar: Responsive Weather Widget (left, never overflows!) + Vibe Mode & Burn (right)
+        // Clean Top Row: Auto-Detect Weather Pill (left) + Dark/Light & Burn buttons (right)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            GlassCapsule(
-                modifier = Modifier.weight(1f),
-                selected = false,
-                onClick = { showCityModal = true },
-                contentPadding = PaddingValues(horizontal = 11.dp, vertical = 7.dp)
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(M1caRadius.capsule))
+                    .background(M1caColors.ElevatedSurface)
+                    .border(0.75.dp, M1caColors.GlassBorder, RoundedCornerShape(M1caRadius.capsule))
+                    .springClickable { showCityModal = true }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconsaxIcon(
-                        glyph = if (weather.condition.contains("Clear", true)) IconsaxGlyph.SUN else IconsaxGlyph.CLOUD_SUNNY,
-                        size = 15.dp,
-                        tint = M1caColors.SkyBlue
-                    )
-                    Spacer(Modifier.width(6.dp))
+                WeatherConditionIcon(
+                    weatherCode = weather.weatherCode,
+                    isDay = weather.isDay,
+                    size = 24.dp
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "${weather.temperatureC}°",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1
+                )
+                Spacer(Modifier.width(6.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${weather.temperatureC}°C",
-                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMonoFamily),
-                        maxLines = 1
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "${weather.city} • ${weather.condition}",
-                        style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextSecondary),
+                        text = weather.city,
+                        style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = weather.condition,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            GlassCapsule(
-                selected = false,
-                onClick = { controller.toggleDarkMode() },
-                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 7.dp)
+            // Solid 1-tap Light / Dark Mode button
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(M1caColors.ElevatedSurface)
+                    .border(0.75.dp, M1caColors.GlassBorder, CircleShape)
+                    .springClickable { controller.toggleDarkMode() },
+                contentAlignment = Alignment.Center
             ) {
                 IconsaxIcon(
                     glyph = if (controller.isDarkMode) IconsaxGlyph.SUN else IconsaxGlyph.MOON,
-                    size = 15.dp,
+                    size = 18.dp,
                     tint = M1caColors.SkyBlue
                 )
             }
-            GlassCapsule(
-                selected = controller.vibeMode != VibeMode.NORMAL,
-                onClick = { showVibeModal = true },
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)
+
+            // Solid 1-tap Burn button
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(M1caColors.ElevatedSurface)
+                    .border(0.75.dp, M1caColors.GlassBorder, CircleShape)
+                    .springClickable { showBurnModal = true },
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = controller.vibeMode.label,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = if (controller.vibeMode != VibeMode.NORMAL) M1caColors.OnWhite else M1caColors.TextPrimary
-                    ),
-                    maxLines = 1
-                )
-            }
-            GlassCapsule(
-                selected = false,
-                onClick = { showBurnModal = true },
-                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 7.dp)
-            ) {
-                IconsaxIcon(IconsaxGlyph.BROOM, 15.dp, M1caColors.Danger)
+                IconsaxIcon(IconsaxGlyph.BROOM, 18.dp, M1caColors.Danger)
             }
         }
 
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(64.dp))
 
-        // Firefox PC-Style Centered Brand Lockup
-        Row(
+        // Pure Transparent Backgroundless m1ca Stepped-M Logo + Wordmark
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            M1caLogoBadge(size = 46.dp, cornerRadius = 13.dp)
-            Spacer(Modifier.width(12.dp))
+            M1caLogoMark(height = 54.dp, tint = M1caColors.TextPrimary)
+            Spacer(Modifier.height(10.dp))
             Text(
                 text = "m1ca",
-                style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold)
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
             )
         }
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(28.dp))
 
-        // Centered Frosted Search Bar -> launches Transparent Blurred Search Overlay!
-        M1caFloatingComposer(
-            value = "",
-            onValueChange = {},
-            onSubmit = { controller.isSearchOverlayOpen = true },
-            modeLabel = remember(rev) { cfg.searchEngine.displayName },
-            onModeClick = { controller.isSearchOverlayOpen = true },
-            onAttachClick = { onNavigate(M1caScreen.AI_CHAT) },
-            readOnly = true,
-            onClick = { controller.isSearchOverlayOpen = true },
-            placeholder = "Search with ${remember(rev) { cfg.searchEngine.displayName }} or enter address"
-        )
-
-        Spacer(Modifier.height(22.dp))
-
-        // Firefox PC-Style Top Sites Grid with crisp authentic brand logos (Google, YouTube, Wikipedia, GitHub, DuckDuckGo)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ShortcutLogoTile("Google", Modifier.weight(1f), { GoogleLogoBadge() }) { onOpenUrl("https://www.google.com") }
-            ShortcutLogoTile("YouTube", Modifier.weight(1f), { YouTubeLogoBadge() }) { onOpenUrl("https://m.youtube.com") }
-            ShortcutLogoTile("Wikipedia", Modifier.weight(1f), { WikipediaLogoBadge() }) { onOpenUrl("https://en.wikipedia.org") }
-            ShortcutLogoTile("GitHub", Modifier.weight(1f), { GitHubLogoBadge() }) { onOpenUrl("https://github.com") }
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ShortcutLogoTile("DuckDuckGo", Modifier.weight(1f), { DuckDuckGoLogoBadge() }) { onOpenUrl("https://duckduckgo.com") }
-            ShortcutLogoTile("Split View", Modifier.weight(1f), { ToolIconBadge(IconsaxGlyph.SPLIT_VIEW, M1caColors.SkyBlue, M1caColors.SkyBlueFill) }) {
-                controller.ensureSplitSecondaryTab("https://www.google.com")
-                onNavigate(M1caScreen.SPLIT_VIEW)
-            }
-            ShortcutLogoTile("Page X-Ray", Modifier.weight(1f), { ToolIconBadge(IconsaxGlyph.RADAR, M1caColors.Emerald, M1caColors.EmeraldFill) }) {
-                controller.refreshPageSnapshot()
-                onNavigate(M1caScreen.PAGE_XRAY)
-            }
-            ShortcutLogoTile("Cards", Modifier.weight(1f), { ToolIconBadge(IconsaxGlyph.NOTE_FAVORITE, M1caColors.SkyBlue, M1caColors.SkyBlueFill) }) {
-                onNavigate(M1caScreen.KNOWLEDGE_CARDS)
-            }
-        }
-
-        Spacer(Modifier.height(18.dp))
-
-        // Custom Pinned Bookmarks Strip (User-customizable Home Shortcuts!)
+        // Clean Solid iPhone Search Bar with Directly Clickable Search Engine Switcher!
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(M1caRadius.capsule))
+                .background(M1caColors.ElevatedSurface)
+                .border(
+                    width = if (showEnginePicker || searchQuery.isNotEmpty()) 1.2.dp else 0.75.dp,
+                    color = if (showEnginePicker || searchQuery.isNotEmpty()) M1caColors.SkyBlue else M1caColors.GlassBorder,
+                    shape = RoundedCornerShape(M1caRadius.capsule)
+                )
+                .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                "MY BOOKMARKS",
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                GlassCapsule(
-                    selected = true,
-                    onClick = { showAddBookmarkModal = true },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconsaxIcon(IconsaxGlyph.ADD, 12.dp, M1caColors.OnWhite)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Custom", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.OnWhite))
-                    }
-                }
-                Text(
-                    "Manage",
-                    style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.SkyBlue),
-                    modifier = Modifier.clickable { onNavigate(M1caScreen.BOOKMARKS) }
-                )
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
-        if (pinnedBookmarks.isEmpty()) {
-            GlassCard(
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                onClick = { showAddBookmarkModal = true }
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconsaxIcon(IconsaxGlyph.BOOKMARK, 16.dp, M1caColors.SkyBlue)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        "Tap + Custom to pin your favorite websites here",
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        } else {
+            // Clickable Search Engine Badge right inside the search bar!
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                pinnedBookmarks.forEach { bm ->
-                    CustomPinnedBookmarkTile(bookmark = bm) { onOpenUrl(bm.url) }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        // Sleek Single-Line Live Shield + Data Saved Bar
-        GlassCard(
-            highlighted = false,
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-            onClick = { onNavigate(M1caScreen.PRIVACY_DASHBOARD) }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .clip(RoundedCornerShape(M1caRadius.capsule))
+                    .background(M1caColors.Canvas)
+                    .springClickable { showEnginePicker = !showEnginePicker }
+                    .padding(start = 5.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    IconsaxIcon(IconsaxGlyph.SHIELD_TICK, 17.dp, M1caColors.Emerald)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "${controller.sessionAdsBlocked} blocked • $mbSaved saved",
-                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMonoFamily),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Shield", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlue))
-                    Spacer(Modifier.width(4.dp))
-                    IconsaxIcon(IconsaxGlyph.ARROW_RIGHT, 12.dp, M1caColors.SkyBlue)
-                }
-            }
-        }
-
-        // Firefox PC-Style Editorial Feed: AI Pulse (auto-hidden in Study Vibe Mode!)
-        if (controller.vibeMode != VibeMode.STUDY) {
-            Spacer(Modifier.height(22.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    IconsaxIcon(IconsaxGlyph.MAGIC_STAR, 15.dp, M1caColors.SkyBlue)
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        "AI Pulse — Today in AI",
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(M1caRadius.capsule))
-                        .clickable { controller.refreshHomeFeeds() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconsaxIcon(IconsaxGlyph.REFRESH, 13.dp, M1caColors.TextSecondary)
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        if (controller.isFeedsLoading) "Updating…" else "Refresh",
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                controller.aiNews.forEach { item ->
-                    GlassCard(
-                        contentPadding = PaddingValues(15.dp),
-                        onClick = { onOpenUrl(item.url) }
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = item.source.uppercase(Locale.ROOT),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = JetBrainsMonoFamily,
-                                    color = M1caColors.SkyBlueSoft
-                                )
-                            )
-                            Text(item.tag, style = MaterialTheme.typography.labelSmall)
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = item.summary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-
-        // Local Bookmarks Quick List (non-pinned or recent)
-        val unpinnedBookmarks = controller.bookmarks.filterNot { it.pinnedToHome }
-        if (unpinnedBookmarks.isNotEmpty()) {
-            Spacer(Modifier.height(20.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("SAVED BOOKMARKS", style = MaterialTheme.typography.labelSmall)
-                Text(
-                    "See All",
-                    style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.SkyBlue),
-                    modifier = Modifier.clickable { onNavigate(M1caScreen.BOOKMARKS) }
+                SearchEngineBadge(engine = currentEngine, size = 26.dp)
+                Spacer(Modifier.width(5.dp))
+                IconsaxIcon(
+                    glyph = if (showEnginePicker) IconsaxGlyph.ARROW_UP else IconsaxGlyph.ARROW_RIGHT,
+                    size = 11.dp,
+                    tint = M1caColors.TextSecondary
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                unpinnedBookmarks.take(4).forEach { bm ->
-                    GlassCard(contentPadding = PaddingValues(13.dp), onClick = { onOpenUrl(bm.url) }) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconsaxIcon(IconsaxGlyph.BOOKMARK, 16.dp, M1caColors.SkyBlue)
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(bm.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(bm.url, style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily), maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+            Spacer(Modifier.width(10.dp))
+
+            Box(modifier = Modifier.weight(1f)) {
+                if (searchQuery.isEmpty()) {
+                    Text(
+                        text = "Search ${currentEngine.displayName} or URL",
+                        style = MaterialTheme.typography.bodyLarge.copy(color = M1caColors.TextMuted),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = M1caColors.TextPrimary),
+                    cursorBrush = SolidColor(M1caColors.SkyBlue),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(
+                        onGo = {
+                            if (searchQuery.isNotBlank()) {
+                                val target = searchQuery
+                                searchQuery = ""
+                                showEnginePicker = false
+                                onOpenUrl(target)
                             }
+                        }
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            if (searchQuery.isNotEmpty()) {
+                IconsaxIcon(
+                    glyph = IconsaxGlyph.CLOSE,
+                    size = 16.dp,
+                    tint = M1caColors.TextSecondary,
+                    modifier = Modifier
+                        .padding(horizontal = 6.dp)
+                        .clickable { searchQuery = "" }
+                )
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(M1caColors.SkyBlue)
+                        .springClickable {
+                            val target = searchQuery
+                            searchQuery = ""
+                            showEnginePicker = false
+                            onOpenUrl(target)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    IconsaxIcon(IconsaxGlyph.ARROW_UP, 16.dp, Color.White)
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(M1caColors.Canvas)
+                        .springClickable { controller.isSearchOverlayOpen = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    IconsaxIcon(IconsaxGlyph.SEARCH, 16.dp, M1caColors.SkyBlue)
+                }
+            }
+        }
+
+        // Inline Instant Search Engine Switcher (toggled by clicking the engine icon in the search bar!)
+        AnimatedVisibility(visible = showEnginePicker) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SearchEngine.entries.forEach { engine ->
+                        val active = engine == currentEngine
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(M1caRadius.capsule))
+                                .background(if (active) M1caColors.SkyBlue else M1caColors.ElevatedSurface)
+                                .border(0.75.dp, if (active) M1caColors.SkyBlue else M1caColors.GlassBorder, RoundedCornerShape(M1caRadius.capsule))
+                                .springClickable {
+                                    cfg.searchEngine = engine
+                                    controller.bumpConfigRevision()
+                                    showEnginePicker = false
+                                }
+                                .padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SearchEngineBadge(engine = engine, size = 22.dp)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = engine.displayName,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = if (active) Color.White else M1caColors.TextPrimary
+                                ),
+                                maxLines = 1
+                            )
                         }
                     }
                 }
             }
+        }
+
+        Spacer(Modifier.height(32.dp))
+
+        // Clean Borderless iPhone-Style Shortcuts Row (Minimal Favorites + Pinned Custom Bookmarks)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            CleanIosShortcut("Google", { GoogleLogoBadge(size = 48.dp) }) { onOpenUrl("https://www.google.com") }
+            CleanIosShortcut("YouTube", { YouTubeLogoBadge(size = 48.dp) }) { onOpenUrl("https://m.youtube.com") }
+            CleanIosShortcut("GitHub", { GitHubLogoBadge(size = 48.dp) }) { onOpenUrl("https://github.com") }
+            pinnedBookmarks.forEach { bm ->
+                CustomIosBookmarkShortcut(bookmark = bm) { onOpenUrl(bm.url) }
+            }
+            CleanIosShortcut(
+                label = "Add",
+                badge = {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(M1caColors.ElevatedSurface)
+                            .border(0.75.dp, M1caColors.GlassBorder, RoundedCornerShape(13.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        IconsaxIcon(IconsaxGlyph.ADD, 20.dp, M1caColors.SkyBlue)
+                    }
+                },
+                onClick = { showAddBookmarkModal = true }
+            )
         }
 
         Spacer(Modifier.height(M1caSpacing.FloatingNavClearance))
@@ -482,12 +407,32 @@ fun HomeScreen(
 
     if (showCityModal) {
         GlassModal(
-            title = "Weather City",
-            subtitle = "Zero GPS permission — choose city manually via Open-Meteo.",
+            title = "Weather Location",
+            subtitle = "Auto-detects your city without GPS, or pick manually.",
             onDismiss = { showCityModal = false }
         ) {
+            val isAuto = cfg.weatherCity.equals(LiveFeedsEngine.AUTO_CITY, true)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(M1caRadius.sm))
+                    .clickable {
+                        controller.setWeatherCity(LiveFeedsEngine.AUTO_CITY)
+                        showCityModal = false
+                    }
+                    .padding(vertical = 10.dp, horizontal = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Auto Detect (Recommended)", style = MaterialTheme.typography.titleMedium)
+                    Text("Current: ${weather.city} • ${weather.temperatureC}°C", style = MaterialTheme.typography.labelSmall)
+                }
+                if (isAuto) IconsaxIcon(IconsaxGlyph.TICK_CIRCLE, 18.dp, M1caColors.Emerald)
+            }
+            Box(Modifier.fillMaxWidth().height(0.5.dp).background(M1caColors.Divider))
             LiveFeedsEngine.CITY_PRESETS.forEach { preset ->
-                val selected = preset.name.equals(weather.city, true)
+                val selected = !isAuto && preset.name.equals(weather.city, true)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -507,40 +452,10 @@ fun HomeScreen(
         }
     }
 
-    if (showVibeModal) {
-        GlassModal(
-            title = "Vibe Mode",
-            subtitle = "Adapt m1ca's interface and shield instantaneously.",
-            onDismiss = { showVibeModal = false }
-        ) {
-            VibeMode.entries.forEach { mode ->
-                val selected = controller.vibeMode == mode
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(M1caRadius.sm))
-                        .clickable {
-                            controller.applyVibeMode(mode)
-                            showVibeModal = false
-                        }
-                        .padding(vertical = 10.dp, horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(mode.label, style = MaterialTheme.typography.titleMedium)
-                        Text(mode.tagline, style = MaterialTheme.typography.labelSmall)
-                    }
-                    if (selected) IconsaxIcon(IconsaxGlyph.TICK_CIRCLE, 18.dp, M1caColors.Emerald)
-                }
-            }
-        }
-    }
-
     if (showBurnModal) {
         GlassModal(
             title = "Burn Session?",
-            subtitle = "Shreds all open tabs, cookies, caches, storage, and RAM history immediately.",
+            subtitle = "Clears all open tabs, cookies, cache, and history immediately.",
             onDismiss = { showBurnModal = false }
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -555,77 +470,57 @@ fun HomeScreen(
 }
 
 @Composable
-private fun ShortcutLogoTile(
+private fun CleanIosShortcut(
     label: String,
-    modifier: Modifier,
     badge: @Composable () -> Unit,
     onClick: () -> Unit
 ) {
-    GlassCard(
-        modifier = modifier,
-        cornerRadius = 16.dp,
-        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp),
-        onClick = onClick
+    Column(
+        modifier = Modifier
+            .width(60.dp)
+            .springClickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            badge()
-            Spacer(Modifier.height(7.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        badge()
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextSecondary),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
 @Composable
-private fun CustomPinnedBookmarkTile(
+private fun CustomIosBookmarkShortcut(
     bookmark: Bookmark,
     onClick: () -> Unit
 ) {
     val initial = bookmark.title.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "M"
-    GlassCard(
-        modifier = Modifier.width(82.dp),
-        cornerRadius = 16.dp,
-        contentPadding = PaddingValues(vertical = 11.dp, horizontal = 6.dp),
-        onClick = onClick
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+    CleanIosShortcut(
+        label = bookmark.title,
+        badge = {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(M1caColors.SkyBlueFill)
-                    .border(1.dp, M1caColors.SkyBlueBorder, RoundedCornerShape(11.dp)),
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(M1caColors.ElevatedSurface)
+                    .border(0.75.dp, M1caColors.GlassBorder, RoundedCornerShape(13.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = initial,
-                    style = MaterialTheme.typography.titleMedium.copy(
+                    style = MaterialTheme.typography.titleLarge.copy(
                         color = M1caColors.SkyBlue,
                         fontWeight = FontWeight.Bold
                     )
                 )
             }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = bookmark.title,
-                style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
+        },
+        onClick = onClick
+    )
 }
 
 /**

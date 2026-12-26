@@ -250,12 +250,13 @@ fun M1caApp(
             ) {
                 FloatingNavigation(
                     activeTab = currentScreen.navTab ?: M1caNavTab.HOME,
+                    hasActiveDownloads = controller.turboDownloader.hasActiveDownloads,
                     onSelect = { tab ->
                         val dest = when (tab) {
                             M1caNavTab.HOME -> M1caScreen.HOME
                             M1caNavTab.EXPLORE -> M1caScreen.BROWSER_VIEW
                             M1caNavTab.AGENT -> M1caScreen.AI_CHAT
-                            M1caNavTab.LIBRARY -> M1caScreen.BOOKMARKS
+                            M1caNavTab.DOWNLOADS -> M1caScreen.DOWNLOADS
                             M1caNavTab.SETTINGS -> M1caScreen.SETTINGS
                         }
                         navigateTo(dest)

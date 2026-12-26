@@ -52,6 +52,7 @@ import com.m1ca.browser.data.TabSpace
 import com.m1ca.browser.data.VibeMode
 import com.m1ca.browser.data.WeatherSnapshot
 import com.m1ca.browser.design.M1caColors
+import com.m1ca.browser.download.TurboDownloadManager
 import com.m1ca.browser.privacy.AdBlockEngine
 import com.m1ca.browser.privacy.AntiFingerprint
 import com.m1ca.browser.privacy.CosmeticFilter
@@ -179,8 +180,19 @@ class M1caBrowserController(
         onToast(if (next) "Dark Mode ON" else "Light Mode ON")
     }
 
-    // Live Home Feeds (Firefox-PC style Weather + AI News)
-    var weather by mutableStateOf(WeatherSnapshot(config.weatherCity, 29, "Partly Cloudy", 8, false))
+    // Live Auto-Detect Weather
+    var weather by mutableStateOf(
+        WeatherSnapshot(
+            city = if (config.weatherCity.equals(LiveFeedsEngine.AUTO_CITY, true)) "Auto" else config.weatherCity,
+            temperatureC = 29,
+            condition = "Partly Cloudy",
+            windKmh = 8,
+            isLive = false,
+            weatherCode = 2,
+            isDay = true,
+            isAutoDetected = config.weatherCity.equals(LiveFeedsEngine.AUTO_CITY, true)
+        )
+    )
         private set
     val aiNews = mutableStateListOf<AiNewsItem>()
     var isFeedsLoading by mutableStateOf(false)
@@ -195,6 +207,14 @@ class M1caBrowserController(
         private set
     var configRevision by mutableIntStateOf(0)
         private set
+
+    // Built-in IDM-Style Multi-Thread Turbo Download Manager
+    val turboDownloader = TurboDownloadManager(
+        context = context,
+        store = downloadStore,
+        getThreadCount = { config.downloadThreads },
+        onToast = onToast
+    )
 
     // Library stores
     val bookmarks = mutableStateListOf<Bookmark>()
@@ -433,7 +453,16 @@ class M1caBrowserController(
     }
 
     fun downloadDirectUrl(url: String) {
-        handleDownload(url, AntiFingerprint.GENERIC_MOBILE_UA, null, null, 0L)
+        turboDownloader.enqueue(rawUrl = url, userAgent = AntiFingerprint.GENERIC_MOBILE_UA)
+    }
+
+    fun startTurboDownload(rawUrl: String): Boolean {
+        val task = turboDownloader.enqueue(rawUrl = rawUrl, userAgent = AntiFingerprint.GENERIC_MOBILE_UA)
+        if (task == null) {
+            onToast("Enter a valid download URL")
+            return false
+        }
+        return true
     }
 
     fun toggleZapMode() {
@@ -882,6 +911,7 @@ class M1caBrowserController(
     }
 
     fun destroyAllOnExit() {
+        turboDownloader.shutdown()
         stopReaderSpeech()
         runCatching { tts?.shutdown() }
         tts = null
@@ -897,24 +927,13 @@ class M1caBrowserController(
     }
 
     private fun handleDownload(url: String, ua: String?, disp: String?, mime: String?, len: Long) {
-        val fileName = URLUtil.guessFileName(url, disp, mime)
-        val status = runCatching {
-            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            val req = DownloadManager.Request(Uri.parse(url)).apply {
-                setTitle(fileName)
-                setDescription("m1ca Browser Download")
-                if (!ua.isNullOrBlank()) addRequestHeader("User-Agent", ua)
-                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
-            }
-            dm.enqueue(req)
-            "Queued in Android Downloads"
-        }.getOrElse { "Logged locally" }
-
-        downloadStore.add(DownloadRecord(fileName = fileName, url = url, mimeType = mime ?: "*/*", sizeBytes = len.coerceAtLeast(0L), status = status))
-        downloads.clear()
-        downloads.addAll(downloadStore.getAll())
-        onToast("Downloading $fileName")
+        turboDownloader.enqueue(
+            rawUrl = url,
+            userAgent = ua,
+            contentDisposition = disp,
+            mimeType = mime,
+            expectedLength = len
+        )
     }
 
     private fun createWebViewClient(tab: BrowserTabItem): WebViewClient = object : WebViewClient() {
@@ -1143,21 +1162,21 @@ class M1caBrowserController(
         val safeReason = reason.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         val allowHref = "m1ca-allow-http://" + httpUrl.removePrefix("http://").removePrefix("HTTP://")
         val dark = config.appDarkMode
-        val bg = if (dark) "linear-gradient(180deg,#0D1B35,#060D1B)" else "linear-gradient(180deg,#D6E8FF,#F7FAFF)"
-        val fg = if (dark) "#F3F8FF" else "#071226"
-        val sub = if (dark) "#9EB3CF" else "#475B78"
-        val cardBg = if (dark) "rgba(17,29,51,0.9)" else "rgba(255,255,255,0.88)"
-        val urlBg = if (dark) "#0A1426" else "#E8F1FF"
-        val urlFg = if (dark) "#93C5FD" else "#1D4ED8"
+        val bg = if (dark) "#000000" else "#F2F2F7"
+        val fg = if (dark) "#FFFFFF" else "#111111"
+        val sub = if (dark) "#8E8E93" else "#6E6E73"
+        val cardBg = if (dark) "#1C1C1E" else "#FFFFFF"
+        val urlBg = if (dark) "#2C2C2E" else "#F2F2F7"
+        val urlFg = if (dark) "#0A84FF" else "#007AFF"
         return """
             <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
             <style>
               body{background:$bg;color:$fg;font-family:-apple-system,Roboto,sans-serif;padding:28px 18px;min-height:100vh;}
-              .card{max-width:420px;margin:24px auto;background:$cardBg;border:1px solid rgba(59,130,246,0.28);border-radius:22px;padding:22px;box-shadow:0 12px 32px rgba(0,0,0,0.18);}
-              .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(220,38,38,0.16);color:#F87171;font-size:11px;font-weight:700;margin-bottom:12px;}
+              .card{max-width:420px;margin:24px auto;background:$cardBg;border:1px solid rgba(128,128,128,0.18);border-radius:18px;padding:22px;}
+              .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(255,59,48,0.14);color:#FF3B30;font-size:11px;font-weight:700;margin-bottom:12px;}
               h2{font-size:18px;margin:0 0 10px;} p{font-size:13px;color:$sub;line-height:1.55;}
-              .url{background:$urlBg;border:1px solid rgba(59,130,246,0.22);border-radius:10px;padding:10px;font-family:monospace;font-size:12px;color:$urlFg;word-break:break-all;margin:14px 0;}
-              a.btn{display:block;text-align:center;text-decoration:none;padding:13px;border-radius:999px;font-weight:600;font-size:13px;margin-top:10px;background:#2563EB;color:#FFFFFF;}
+              .url{background:$urlBg;border-radius:10px;padding:10px;font-family:monospace;font-size:12px;color:$urlFg;word-break:break-all;margin:14px 0;}
+              a.btn{display:block;text-align:center;text-decoration:none;padding:13px;border-radius:999px;font-weight:600;font-size:13px;margin-top:10px;background:$urlFg;color:#FFFFFF;}
             </style></head><body>
               <div class="card">
                 <div class="pill">HTTPS-ONLY SHIELD</div>
@@ -1177,13 +1196,13 @@ class M1caBrowserController(
         val safeReason = reason.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         val retryHref = "m1ca-retry://" + failedUrl.removePrefix("https://").removePrefix("http://")
         val dark = config.appDarkMode
-        val bg = if (dark) "linear-gradient(180deg,#0D1B35,#060D1B)" else "linear-gradient(180deg,#D6E8FF,#F7FAFF)"
-        val fg = if (dark) "#F3F8FF" else "#071226"
-        val sub = if (dark) "#9EB3CF" else "#475B78"
-        val cardBg = if (dark) "rgba(17,29,51,0.92)" else "rgba(255,255,255,0.9)"
-        val urlBg = if (dark) "#0A1426" else "#E8F1FF"
-        val urlFg = if (dark) "#93C5FD" else "#1D4ED8"
-        val secBg = if (dark) "rgba(59,130,246,0.16)" else "#EBF3FF"
+        val bg = if (dark) "#000000" else "#F2F2F7"
+        val fg = if (dark) "#FFFFFF" else "#111111"
+        val sub = if (dark) "#8E8E93" else "#6E6E73"
+        val cardBg = if (dark) "#1C1C1E" else "#FFFFFF"
+        val urlBg = if (dark) "#2C2C2E" else "#F2F2F7"
+        val urlFg = if (dark) "#0A84FF" else "#007AFF"
+        val secBg = if (dark) "#2C2C2E" else "#E5E5EA"
         val ddgTip = if (isDdg) {
             "<p style=\"color:$urlFg;margin-top:8px;\">Catatan: DuckDuckGo sering diblokir DNS operator/ISP di Indonesia. Aktifkan Private DNS (<b>one.one.one.one</b> / <b>dns.quad9.net</b>) di Pengaturan Android, atau gunakan Google / Brave Search di bawah.</p>"
         } else ""
@@ -1191,13 +1210,13 @@ class M1caBrowserController(
             <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
             <style>
               body{background:$bg;color:$fg;font-family:-apple-system,Roboto,sans-serif;padding:28px 18px;min-height:100vh;}
-              .card{max-width:420px;margin:28px auto;background:$cardBg;border:1px solid rgba(59,130,246,0.28);border-radius:22px;padding:22px;box-shadow:0 12px 32px rgba(0,0,0,0.18);}
-              .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(59,130,246,0.18);color:$urlFg;font-size:11px;font-weight:700;margin-bottom:12px;}
+              .card{max-width:420px;margin:28px auto;background:$cardBg;border:1px solid rgba(128,128,128,0.18);border-radius:18px;padding:22px;}
+              .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(0,122,255,0.14);color:$urlFg;font-size:11px;font-weight:700;margin-bottom:12px;}
               h2{font-size:18px;margin:0 0 8px;} p{font-size:13px;color:$sub;line-height:1.55;}
-              .url{background:$urlBg;border:1px solid rgba(59,130,246,0.22);border-radius:10px;padding:10px;font-family:monospace;font-size:12px;color:$urlFg;word-break:break-all;margin:12px 0;}
+              .url{background:$urlBg;border-radius:10px;padding:10px;font-family:monospace;font-size:12px;color:$urlFg;word-break:break-all;margin:12px 0;}
               a.btn{display:block;text-align:center;text-decoration:none;padding:12px;border-radius:999px;font-weight:600;font-size:13px;margin-top:10px;}
-              .primary{background:#2563EB;color:#FFFFFF;}
-              .secondary{background:$secBg;color:$fg;border:1px solid rgba(59,130,246,0.26);}
+              .primary{background:$urlFg;color:#FFFFFF;}
+              .secondary{background:$secBg;color:$fg;}
             </style></head><body>
               <div class="card">
                 <div class="pill">CONNECTION NOTICE</div>

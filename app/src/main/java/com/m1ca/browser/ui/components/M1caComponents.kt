@@ -69,6 +69,7 @@ import com.m1ca.browser.design.IconsaxGlyph
 import com.m1ca.browser.design.IconsaxIcon
 import com.m1ca.browser.design.JetBrainsMonoFamily
 import com.m1ca.browser.design.M1caColors
+import com.m1ca.browser.design.M1caLogoMark
 import com.m1ca.browser.design.M1caRadius
 import com.m1ca.browser.design.M1caSpacing
 import com.m1ca.browser.design.SmokedGlassBox
@@ -210,7 +211,7 @@ fun GlassToggle(
     subtitle: String? = null
 ) {
     val trackBg by animateColorAsState(
-        targetValue = if (checked) M1caColors.SkyBlue else M1caColors.CanvasDeep,
+        targetValue = if (checked) M1caColors.Emerald else M1caColors.CanvasDeep,
         animationSpec = tween(160),
         label = "toggleTrack"
     )
@@ -230,7 +231,7 @@ fun GlassToggle(
             .fillMaxWidth()
             .clip(RoundedCornerShape(M1caRadius.sm))
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 8.dp),
+            .padding(vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (title != null) {
@@ -246,19 +247,18 @@ fun GlassToggle(
 
         Box(
             modifier = Modifier
-                .width(44.dp)
-                .height(26.dp)
+                .width(48.dp)
+                .height(28.dp)
                 .clip(RoundedCornerShape(M1caRadius.capsule))
                 .background(trackBg)
-                .border(1.dp, if (checked) M1caColors.SkyBlue else M1caColors.GlassBorder, RoundedCornerShape(M1caRadius.capsule))
-                .padding(2.dp),
+                .padding(3.dp),
             contentAlignment = Alignment.CenterStart
         ) {
             Box(
                 modifier = Modifier
                     .offset(x = thumbOffset)
-                    .size(18.dp)
-                    .shadow(3.dp, CircleShape)
+                    .size(22.dp)
+                    .shadow(2.dp, CircleShape)
                     .clip(CircleShape)
                     .background(thumbColor)
             )
@@ -494,24 +494,25 @@ enum class M1caNavTab(val label: String, val glyph: Char) {
     HOME("Home", IconsaxGlyph.HOME),
     EXPLORE("Explore", IconsaxGlyph.EXPLORE),
     AGENT("Agent", IconsaxGlyph.MAGIC_STAR),
-    LIBRARY("Library", IconsaxGlyph.BOOK),
+    DOWNLOADS("Downloads", IconsaxGlyph.DOWNLOAD),
     SETTINGS("Settings", IconsaxGlyph.SETTINGS)
 }
 
 /**
- * Zero-Glitch Adaptive iPhone Frosted Glass Floating Dock:
- * - Pure Compose multi-layer glass (zero unmanaged RenderNode double-draw, 100% glitch-free over WebView & 120Hz scroll!)
- * - Adapts seamlessly between Light Blue-White Frosted Glass and Dark Midnight-Obsidian iPhone Glass
- * - 5 crisp icons with the official m1ca logo in the center for AI Agent
- * - Gliding active dot beneath the selected icon
+ * Clean Solid iPhone Floating Pill Dock — 100% solid surface (zero gradients, zero glitches):
+ * - Light Mode: Crisp solid white pill (#FFFFFF) with soft hairline border
+ * - Dark Mode: Crisp solid iOS dark pill (#1C1C1E) with hairline border
+ * - Center Agent tab uses pure transparent m1ca stepped-M emblem (no background!)
+ * - Direct 1-tap Downloads tab with live activity badge when Turbo Downloader is running
  */
 @Composable
 fun FloatingNavigation(
     activeTab: M1caNavTab,
     onSelect: (M1caNavTab) -> Unit,
+    hasActiveDownloads: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val dockShape = RoundedCornerShape(26.dp)
+    val dockShape = RoundedCornerShape(28.dp)
     val tabs = M1caNavTab.entries
     val activeIdx = tabs.indexOf(activeTab).coerceAtLeast(0)
     val palette = M1caColors.activePalette
@@ -519,32 +520,23 @@ fun FloatingNavigation(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 22.dp, vertical = 14.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .widthIn(max = 380.dp)
+                .widthIn(max = 360.dp)
                 .fillMaxWidth()
-                .height(62.dp)
+                .height(60.dp)
                 .shadow(
-                    elevation = 18.dp,
+                    elevation = if (palette.isDark) 10.dp else 6.dp,
                     shape = dockShape,
                     ambientColor = palette.ambientShadow,
                     spotColor = palette.spotShadow
                 )
                 .clip(dockShape)
                 .background(palette.dockSurface)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            palette.dockTopHighlight,
-                            Color.Transparent,
-                            palette.dockBottomTint
-                        )
-                    )
-                )
-                .border(1.1.dp, palette.dockBorder, dockShape)
+                .border(0.75.dp, palette.dockBorder, dockShape)
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -566,11 +558,11 @@ fun FloatingNavigation(
                         val selected = tab == activeTab
                         val fg by animateColorAsState(
                             targetValue = if (selected) palette.dockActiveIcon else palette.dockInactiveIcon,
-                            animationSpec = tween(160),
+                            animationSpec = tween(150),
                             label = "navIconTint"
                         )
                         val scale by animateFloatAsState(
-                            targetValue = if (selected) 1.09f else 0.96f,
+                            targetValue = if (selected) 1.07f else 0.96f,
                             animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
                             label = "navIconScale"
                         )
@@ -587,45 +579,43 @@ fun FloatingNavigation(
                             contentAlignment = Alignment.Center
                         ) {
                             if (tab == M1caNavTab.AGENT) {
-                                val logoShape = RoundedCornerShape(9.dp)
-                                Image(
-                                    painter = painterResource(id = R.drawable.m1ca_logo),
-                                    contentDescription = "m1ca AI Agent",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .offset(y = (-2).dp)
-                                        .size(26.dp)
-                                        .graphicsLayer {
-                                            scaleX = scale
-                                            scaleY = scale
-                                            alpha = if (selected) 1f else 0.82f
-                                        }
-                                        .clip(logoShape)
-                                        .border(
-                                            width = if (selected) 1.6.dp else 1.dp,
-                                            color = if (selected) palette.dockActiveIcon else palette.dockBorder,
-                                            shape = logoShape
-                                        )
-                                )
-                            } else {
-                                IconsaxIcon(
-                                    glyph = tab.glyph,
-                                    size = 22.dp,
+                                M1caLogoMark(
+                                    height = 17.dp,
                                     tint = fg,
                                     modifier = Modifier
                                         .offset(y = (-2).dp)
                                         .graphicsLayer { scaleX = scale; scaleY = scale }
                                 )
+                            } else {
+                                Box(contentAlignment = Alignment.TopEnd) {
+                                    IconsaxIcon(
+                                        glyph = tab.glyph,
+                                        size = 21.dp,
+                                        tint = fg,
+                                        modifier = Modifier
+                                            .offset(y = (-2).dp)
+                                            .graphicsLayer { scaleX = scale; scaleY = scale }
+                                    )
+                                    if (tab == M1caNavTab.DOWNLOADS && hasActiveDownloads) {
+                                        Box(
+                                            modifier = Modifier
+                                                .offset(x = 3.dp, y = (-3).dp)
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(M1caColors.SkyBlue)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
-                // Gliding active dot (exact iPhone frosted dock indicator)
+                // Clean iPhone active dot
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .offset(x = dotCenterX, y = (-8).dp)
+                        .offset(x = dotCenterX, y = (-7).dp)
                         .size(5.dp)
                         .clip(CircleShape)
                         .background(palette.dockActiveDot)
@@ -895,7 +885,7 @@ fun PrivacyStatusCard(
                     }
                 }
                 fill.lineTo(size.width, size.height); fill.close()
-                drawPath(fill, Brush.verticalGradient(listOf(M1caColors.SkyBlue.copy(alpha = 0.24f), Color.Transparent)))
+                drawPath(fill, M1caColors.SkyBlue.copy(alpha = 0.12f))
                 drawPath(path, M1caColors.SkyBlue, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
                 drawCircle(M1caColors.SkyBlue, 3.2.dp.toPx(), Offset(size.width, size.height * pts.last()))
             }

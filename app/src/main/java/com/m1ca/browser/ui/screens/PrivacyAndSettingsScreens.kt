@@ -308,7 +308,7 @@ fun SettingsScreen(
     val rev = controller.configRevision
     val cfg = controller.config
     var showEngineModal by remember { mutableStateOf(false) }
-    var showVibeModal by remember { mutableStateOf(false) }
+    var showThreadsModal by remember { mutableStateOf(false) }
     var showCityModal by remember { mutableStateOf(false) }
     var showAiModal by remember { mutableStateOf(false) }
     var smartDark by remember(rev) { mutableStateOf(cfg.smartWebDarkMode) }
@@ -317,76 +317,85 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.StudioBackdropBrush)
+            .background(M1caColors.Canvas)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = M1caSpacing.lg)
             .padding(bottom = M1caSpacing.FloatingNavClearance)
     ) {
         Spacer(Modifier.height(18.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            M1caLogoBadge(size = 42.dp, cornerRadius = 12.dp)
+            M1caLogoBadge(size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column {
-                Text("m1ca v1.0.0", style = MaterialTheme.typography.headlineMedium)
-                Text(M1caRustCore.engineLabel, style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.SkyBlueSoft))
+                Text("Settings", style = MaterialTheme.typography.headlineMedium)
+                Text("m1ca v1.0.0 • ${M1caRustCore.engineLabel}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.SkyBlue))
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        Text("APPEARANCE & BROWSING", style = MaterialTheme.typography.labelSmall)
+        Spacer(Modifier.height(8.dp))
+        GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
+            GlassToggle(
+                checked = controller.isDarkMode,
+                onCheckedChange = { controller.updateDarkMode(it) },
+                title = "Dark Mode",
+                subtitle = "Pure OLED black & iOS dark surfaces"
+            )
+            IosDivider()
+            GlassToggle(smartDark, { smartDark = it; cfg.smartWebDarkMode = it; controller.applyPrivacySettings(false) }, title = "Smart Web Dark Mode", subtitle = "Automatically darken bright white sites")
+            IosDivider()
+            GlassToggle(bionicDefault, { bionicDefault = it; cfg.bionicReadingEnabled = it; controller.bumpConfigRevision() }, title = "Bionic Reading", subtitle = "Bold word anchors in Reader Mode")
+        }
+
+        Spacer(Modifier.height(12.dp))
+        GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp)) {
+            IosGroupRow("Search Engine", remember(rev) { cfg.searchEngine.displayName }, IconsaxGlyph.SEARCH) {
+                showEngineModal = true
+            }
+            IosDivider()
+            IosGroupRow("Turbo Downloader", "${remember(rev) { cfg.downloadThreads }}× parallel threads", IconsaxGlyph.DOWNLOAD) {
+                showThreadsModal = true
+            }
+            IosDivider()
+            IosGroupRow("Weather Location", "${controller.weather.city} (${controller.weather.temperatureC}°C)", IconsaxGlyph.CLOUD_SUNNY) {
+                showCityModal = true
             }
         }
 
         Spacer(Modifier.height(18.dp))
         Text("PRIVACY & ENGINE", style = MaterialTheme.typography.labelSmall)
         Spacer(Modifier.height(8.dp))
-        NavLinkCard("Privacy Dashboard", "${controller.sessionAdsBlocked} blocked • Ephemeral active", IconsaxGlyph.SHIELD_TICK) {
-            onNavigate(M1caScreen.PRIVACY_DASHBOARD)
-        }
-        Spacer(Modifier.height(8.dp))
-        NavLinkCard("AdBlock Settings", "${controller.adBlockEngine.builtInCount()}+ Rust rules + persisted custom lists", IconsaxGlyph.CPU) {
-            onNavigate(M1caScreen.ADBLOCK_SETTINGS)
-        }
-        Spacer(Modifier.height(8.dp))
-        NavLinkCard("Website Permissions", "JavaScript, Cookies, Pop-ups & Desktop Mode", IconsaxGlyph.LOCK) {
-            onNavigate(M1caScreen.WEBSITE_PERMISSIONS)
-        }
-
-        Spacer(Modifier.height(16.dp))
-        Text("BROWSING & PERSONALIZATION", style = MaterialTheme.typography.labelSmall)
-        Spacer(Modifier.height(8.dp))
-        NavLinkCard("Default Search Engine", remember(rev) { cfg.searchEngine.displayName } + " (Google + Private)", IconsaxGlyph.SEARCH) {
-            showEngineModal = true
-        }
-        Spacer(Modifier.height(8.dp))
-        NavLinkCard("Vibe Mode", "${controller.vibeMode.label} — ${controller.vibeMode.tagline}", IconsaxGlyph.FLASH) {
-            showVibeModal = true
-        }
-        Spacer(Modifier.height(8.dp))
-        NavLinkCard("Home Weather City", "${controller.weather.city} (${controller.weather.temperatureC}°C • Open-Meteo)", IconsaxGlyph.CLOUD_SUNNY) {
-            showCityModal = true
-        }
-        Spacer(Modifier.height(8.dp))
-        GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
-            GlassToggle(
-                checked = controller.isDarkMode,
-                onCheckedChange = { controller.updateDarkMode(it) },
-                title = "Dark Mode",
-                subtitle = "Midnight navy & frosted ice glass theme"
-            )
-            GlassToggle(smartDark, { smartDark = it; cfg.smartWebDarkMode = it; controller.applyPrivacySettings(false) }, title = "Smart Web Dark Mode", subtitle = "Automatically darken bright white sites")
-            GlassToggle(bionicDefault, { bionicDefault = it; cfg.bionicReadingEnabled = it; controller.bumpConfigRevision() }, title = "Bionic Reading by Default", subtitle = "Bold word anchors for 2× faster reading")
+        GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp)) {
+            IosGroupRow("Privacy Dashboard", "${controller.sessionAdsBlocked} blocked • Ephemeral", IconsaxGlyph.SHIELD_TICK) {
+                onNavigate(M1caScreen.PRIVACY_DASHBOARD)
+            }
+            IosDivider()
+            IosGroupRow("AdBlock Settings", "${controller.adBlockEngine.builtInCount()}+ Rust rules", IconsaxGlyph.CPU) {
+                onNavigate(M1caScreen.ADBLOCK_SETTINGS)
+            }
+            IosDivider()
+            IosGroupRow("Website Permissions", "JS, Cookies, Pop-ups & Desktop", IconsaxGlyph.LOCK) {
+                onNavigate(M1caScreen.WEBSITE_PERMISSIONS)
+            }
         }
 
-        Spacer(Modifier.height(16.dp))
-        Text("AI & WALKTHROUGH", style = MaterialTheme.typography.labelSmall)
+        Spacer(Modifier.height(18.dp))
+        Text("AI & GENERAL", style = MaterialTheme.typography.labelSmall)
         Spacer(Modifier.height(8.dp))
-        NavLinkCard(
-            "AI Engine (Optional BYOK)",
-            if (remember(rev) { cfg.aiEndpointUrl.isNotBlank() && cfg.aiApiKey.isNotBlank() }) "Connected (${cfg.aiModelName})" else "100% On-Device Rust AI",
-            IconsaxGlyph.MAGIC_STAR
-        ) { showAiModal = true }
-        Spacer(Modifier.height(8.dp))
-        NavLinkCard("Replay Onboarding", "View m1ca introduction screens", IconsaxGlyph.EXPLORE) {
-            onNavigate(M1caScreen.WELCOME)
+        GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp)) {
+            IosGroupRow(
+                "AI Engine (Optional BYOK)",
+                if (remember(rev) { cfg.aiEndpointUrl.isNotBlank() && cfg.aiApiKey.isNotBlank() }) cfg.aiModelName else "On-Device Rust AI",
+                IconsaxGlyph.MAGIC_STAR
+            ) { showAiModal = true }
+            IosDivider()
+            IosGroupRow("Replay Onboarding", "View m1ca introduction", IconsaxGlyph.EXPLORE) {
+                onNavigate(M1caScreen.WELCOME)
+            }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(18.dp))
         GlassButton(
             text = "Burn Session & Clear Traces",
             onClick = { controller.shredSession() },
@@ -417,20 +426,20 @@ fun SettingsScreen(
         }
     }
 
-    if (showVibeModal) {
-        GlassModal("Vibe Mode", { showVibeModal = false }) {
-            VibeMode.entries.forEach { mode ->
-                val active = controller.vibeMode == mode
+    if (showThreadsModal) {
+        GlassModal("Turbo Downloader Speed", { showThreadsModal = false }, subtitle = "Choose parallel connections for IDM-style multi-thread downloads.") {
+            listOf(4 to "Balanced (4× connections)", 6 to "Turbo Recommended (6× connections)", 8 to "Max Speed (8× connections)").forEach { (count, desc) ->
+                val active = cfg.downloadThreads == count
                 Row(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(M1caRadius.sm)).clickable {
-                        controller.applyVibeMode(mode); showVibeModal = false
+                        cfg.downloadThreads = count; controller.bumpConfigRevision(); showThreadsModal = false
                     }.padding(vertical = 10.dp, horizontal = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(mode.label, style = MaterialTheme.typography.titleMedium)
-                        Text(mode.tagline, style = MaterialTheme.typography.labelSmall)
+                        Text("${count}× Parallel Threads", style = MaterialTheme.typography.titleMedium)
+                        Text(desc, style = MaterialTheme.typography.labelSmall)
                     }
                     if (active) IconsaxIcon(IconsaxGlyph.TICK_CIRCLE, 18.dp, M1caColors.Emerald)
                 }
@@ -439,9 +448,21 @@ fun SettingsScreen(
     }
 
     if (showCityModal) {
-        GlassModal("Weather City", { showCityModal = false }, subtitle = "No GPS required.") {
+        GlassModal("Weather Location", { showCityModal = false }, subtitle = "Auto-detect via IP (no GPS) or pick manually.") {
+            val isAuto = cfg.weatherCity.equals(LiveFeedsEngine.AUTO_CITY, true)
+            Row(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(M1caRadius.sm)).clickable {
+                    controller.setWeatherCity(LiveFeedsEngine.AUTO_CITY); showCityModal = false
+                }.padding(vertical = 10.dp, horizontal = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Auto Detect (Current)", style = MaterialTheme.typography.titleMedium)
+                if (isAuto) IconsaxIcon(IconsaxGlyph.TICK_CIRCLE, 17.dp, M1caColors.Emerald)
+            }
+            IosDivider()
             LiveFeedsEngine.CITY_PRESETS.forEach { preset ->
-                val active = preset.name.equals(controller.weather.city, true)
+                val active = !isAuto && preset.name.equals(controller.weather.city, true)
                 Row(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(M1caRadius.sm)).clickable {
                         controller.setWeatherCity(preset.name); showCityModal = false
@@ -494,6 +515,44 @@ private fun SubPageHeader(title: String, subtitle: String, onBack: () -> Unit) {
         }
     }
     Spacer(Modifier.height(16.dp))
+}
+
+@Composable
+private fun IosDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(0.5.dp)
+            .background(M1caColors.Divider)
+    )
+}
+
+@Composable
+private fun IosGroupRow(title: String, subtitle: String, glyph: Char, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(M1caColors.SkyBlueFill),
+            contentAlignment = Alignment.Center
+        ) {
+            IconsaxIcon(glyph, 16.dp, M1caColors.SkyBlue)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(8.dp))
+        IconsaxIcon(IconsaxGlyph.ARROW_RIGHT, 13.dp, M1caColors.TextMuted)
+    }
 }
 
 @Composable

@@ -1,6 +1,10 @@
 package com.m1ca.browser.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +23,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +39,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -48,8 +56,12 @@ import com.m1ca.browser.design.IconsaxIcon
 import com.m1ca.browser.design.JetBrainsMonoFamily
 import com.m1ca.browser.design.LoraSerifFamily
 import com.m1ca.browser.design.M1caColors
+import com.m1ca.browser.design.M1caRadius
 import com.m1ca.browser.design.M1caSpacing
 import com.m1ca.browser.design.PlusJakartaFontFamily
+import com.m1ca.browser.download.TurboDownloadManager
+import com.m1ca.browser.download.TurboDownloadState
+import com.m1ca.browser.download.TurboDownloadTask
 import com.m1ca.browser.ui.components.GlassButton
 import com.m1ca.browser.ui.components.GlassButtonVariant
 import com.m1ca.browser.ui.components.GlassCapsule
@@ -62,15 +74,17 @@ import com.m1ca.browser.ui.navigation.M1caScreen
 @Composable
 fun LibrarySegmentBar(active: M1caScreen, onSelect: (M1caScreen) -> Unit) {
     val tabs = listOf(
-        M1caScreen.BOOKMARKS to "Bookmarks",
-        M1caScreen.KNOWLEDGE_CARDS to "Cards",
-        M1caScreen.HISTORY to "History",
         M1caScreen.DOWNLOADS to "Downloads",
-        M1caScreen.TAB_MANAGER to "Spaces",
+        M1caScreen.BOOKMARKS to "Bookmarks",
+        M1caScreen.HISTORY to "History",
+        M1caScreen.TAB_MANAGER to "Tabs",
+        M1caScreen.KNOWLEDGE_CARDS to "Cards",
         M1caScreen.READER_MODE to "Reader"
     )
     Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         tabs.forEach { (screen, label) ->
@@ -425,64 +439,288 @@ fun HistoryScreen(
     }
 }
 
+/**
+ * Built-in IDM-Style Multi-Thread Turbo Download Manager Screen:
+ * - Parallel 4-8 thread HTTP Range downloader with live MB/s speed & Pause/Resume/Retry/Open
+ * - Direct "+ Link" button to paste any download URL for instant fast downloading
+ */
 @Composable
 fun DownloadsScreen(
     controller: M1caBrowserController,
     onNavigate: (M1caScreen) -> Unit,
     onOpenUrl: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val downloader = controller.turboDownloader
+    val rev = controller.configRevision
+    val threads = remember(rev) { controller.config.downloadThreads }
+    var showAddUrlModal by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.StudioBackdropBrush)
+            .background(M1caColors.Canvas)
             .padding(horizontal = M1caSpacing.lg)
     ) {
         Spacer(Modifier.height(16.dp))
         LibrarySegmentBar(active = M1caScreen.DOWNLOADS, onSelect = onNavigate)
         Spacer(Modifier.height(14.dp))
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("Downloads", style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${controller.downloads.size} file(s)", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                Text(
+                    "Turbo IDM Engine • ${threads}× parallel threads",
+                    style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlue),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            if (controller.downloads.isNotEmpty()) {
-                Spacer(Modifier.width(8.dp))
-                GlassCapsule(selected = false, onClick = { controller.clearDownloads() }) {
-                    Text("Clear", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Danger))
+            Spacer(Modifier.width(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                GlassCapsule(
+                    selected = true,
+                    onClick = { showAddUrlModal = true },
+                    contentPadding = PaddingValues(horizontal = 11.dp, vertical = 7.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconsaxIcon(IconsaxGlyph.ADD, 13.dp, Color.White)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Link", style = MaterialTheme.typography.labelSmall.copy(color = Color.White))
+                    }
+                }
+                if (downloader.tasks.isNotEmpty()) {
+                    GlassCapsule(
+                        selected = false,
+                        onClick = { downloader.clearCompleted() },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)
+                    ) {
+                        Text("Clear", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Danger))
+                    }
                 }
             }
         }
 
         Spacer(Modifier.height(14.dp))
-        if (controller.downloads.isEmpty()) {
+        if (downloader.tasks.isEmpty()) {
             GlassCard {
-                IconsaxIcon(IconsaxGlyph.DOWNLOAD, 24.dp, M1caColors.SkyBlue)
+                IconsaxIcon(IconsaxGlyph.FLASH, 24.dp, M1caColors.SkyBlue)
                 Spacer(Modifier.height(8.dp))
-                Text("No downloads yet", style = MaterialTheme.typography.titleMedium)
+                Text("m1ca Turbo Downloader", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
-                Text("Files downloaded while browsing in Explore are handled via Android DownloadManager and tracked locally.", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Downloads files using up to ${threads}× parallel connections (IDM-style) directly into Downloads/m1ca with Pause & Resume.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(14.dp))
+                GlassButton(
+                    text = "Paste Download Link",
+                    onClick = { showAddUrlModal = true },
+                    glyph = IconsaxGlyph.ADD,
+                    variant = GlassButtonVariant.PrimaryWhite,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(bottom = M1caSpacing.FloatingNavClearance)
             ) {
-                items(controller.downloads, key = { it.id }) { item ->
-                    GlassCard(contentPadding = PaddingValues(14.dp), onClick = { if (item.url.startsWith("http")) onOpenUrl(item.url) }) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconsaxIcon(IconsaxGlyph.DOWNLOAD, 18.dp, M1caColors.SkyBlue)
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(item.fileName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                val kb = if (item.sizeBytes > 0) "${item.sizeBytes / 1024} KB • " else ""
-                                Text("$kb${item.status}", style = MaterialTheme.typography.labelSmall)
-                            }
-                            IconsaxIcon(IconsaxGlyph.TRASH, 16.dp, M1caColors.TextSecondary, Modifier.clickable { controller.removeDownload(item.id) })
-                        }
+                items(downloader.tasks, key = { it.id }) { task ->
+                    TurboDownloadCard(
+                        task = task,
+                        onPause = { downloader.pause(task.id) },
+                        onResume = { downloader.resume(task.id) },
+                        onOpen = { downloader.openFile(task) },
+                        onCopyLink = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("Download URL", task.url))
+                        },
+                        onDelete = { downloader.remove(task.id) }
+                    )
+                }
+            }
+        }
+    }
+
+    if (showAddUrlModal) {
+        val clipboard = remember {
+            runCatching {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val txt = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+                if (txt.startsWith("http://", true) || txt.startsWith("https://", true)) txt else ""
+            }.getOrDefault("")
+        }
+        var urlInput by remember { mutableStateOf(clipboard) }
+        var selectedThreads by remember { mutableIntStateOf(controller.config.downloadThreads) }
+
+        GlassModal(
+            title = "Turbo Download Link",
+            subtitle = "Multi-thread parallel chunks for maximum download speed.",
+            onDismiss = { showAddUrlModal = false }
+        ) {
+            ModalInputField("Direct File URL", urlInput, { urlInput = it }, "https://example.com/file.zip")
+            Spacer(Modifier.height(12.dp))
+            Text("PARALLEL CONNECTIONS", style = MaterialTheme.typography.labelSmall)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(4, 6, 8).forEach { count ->
+                    val active = selectedThreads == count
+                    GlassCapsule(
+                        selected = active,
+                        onClick = {
+                            selectedThreads = count
+                            controller.config.downloadThreads = count
+                            controller.bumpConfigRevision()
+                        },
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            "${count}× Fast",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = if (active) Color.White else M1caColors.TextPrimary
+                            )
+                        )
                     }
                 }
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassButton("Cancel", { showAddUrlModal = false }, Modifier.weight(1f), variant = GlassButtonVariant.SecondaryGlass)
+                GlassButton(
+                    text = "Download",
+                    onClick = {
+                        if (controller.startTurboDownload(urlInput)) {
+                            showAddUrlModal = false
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    enabled = urlInput.isNotBlank(),
+                    glyph = IconsaxGlyph.DOWNLOAD,
+                    variant = GlassButtonVariant.PrimaryWhite
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TurboDownloadCard(
+    task: TurboDownloadTask,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onOpen: () -> Unit,
+    onCopyLink: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val isRunning = task.state == TurboDownloadState.DOWNLOADING || task.state == TurboDownloadState.CONNECTING
+    val isDone = task.state == TurboDownloadState.COMPLETED
+    val isFailed = task.state == TurboDownloadState.FAILED
+    val pct = (task.progress * 100f).toInt().coerceIn(0, 100)
+
+    val statusColor = when (task.state) {
+        TurboDownloadState.DOWNLOADING, TurboDownloadState.CONNECTING -> M1caColors.SkyBlue
+        TurboDownloadState.COMPLETED -> M1caColors.Emerald
+        TurboDownloadState.PAUSED -> M1caColors.Amber
+        TurboDownloadState.FAILED -> M1caColors.Danger
+    }
+
+    GlassCard(contentPadding = PaddingValues(14.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(statusColor.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                IconsaxIcon(
+                    glyph = if (isDone) IconsaxGlyph.TICK_CIRCLE else if (isRunning) IconsaxGlyph.FLASH else IconsaxGlyph.DOWNLOAD,
+                    size = 18.dp,
+                    tint = statusColor
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = task.fileName,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val sizeInfo = if (task.totalBytes > 0L) {
+                    "${TurboDownloadManager.formatBytes(task.downloadedBytes)} / ${TurboDownloadManager.formatBytes(task.totalBytes)}"
+                } else if (task.downloadedBytes > 0L) {
+                    TurboDownloadManager.formatBytes(task.downloadedBytes)
+                } else ""
+                val speedText = if (task.state == TurboDownloadState.DOWNLOADING && task.speedBytesPerSec > 0L) {
+                    "${task.threadsUsed}× • ${TurboDownloadManager.formatSpeed(task.speedBytesPerSec)}"
+                } else {
+                    task.statusNote
+                }
+                Text(
+                    text = listOf(speedText, sizeInfo).filter { it.isNotBlank() }.joinToString(" • "),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = JetBrainsMonoFamily,
+                        color = statusColor
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            IconsaxIcon(IconsaxGlyph.TRASH, 16.dp, M1caColors.TextMuted, Modifier.clickable(onClick = onDelete))
+        }
+
+        if (!isDone) {
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LinearProgressIndicator(
+                    progress = { task.progress.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(999.dp)),
+                    color = statusColor,
+                    trackColor = M1caColors.CanvasDeep
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "$pct%",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                    maxLines = 1
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (isRunning) {
+                GlassCapsule(selected = false, onClick = onPause, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                    Text("Pause", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary))
+                }
+            } else if (!isDone) {
+                GlassCapsule(selected = true, onClick = onResume, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                    Text(if (isFailed) "Retry" else "Resume", style = MaterialTheme.typography.labelSmall.copy(color = Color.White))
+                }
+            } else {
+                GlassCapsule(selected = true, onClick = onOpen, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                    Text("Open File", style = MaterialTheme.typography.labelSmall.copy(color = Color.White))
+                }
+            }
+            GlassCapsule(selected = false, onClick = onCopyLink, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                Text("Copy Link", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextSecondary))
             }
         }
     }

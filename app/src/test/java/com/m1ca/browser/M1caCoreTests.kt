@@ -7,6 +7,7 @@ import com.m1ca.browser.data.DownloadStore
 import com.m1ca.browser.data.KnowledgeCard
 import com.m1ca.browser.data.KnowledgeStore
 import com.m1ca.browser.data.LiveFeedsEngine
+import com.m1ca.browser.download.TurboDownloadManager
 import com.m1ca.browser.privacy.AdBlockEngine
 import com.m1ca.browser.privacy.SearchEngine
 import com.m1ca.browser.privacy.UrlResolver
@@ -88,5 +89,16 @@ class M1caCoreTests {
         val parsed = LiveFeedsEngine.parseFeedXml(sampleRss, "TestFeed", 3)
         assertEquals(1, parsed.size)
         assertEquals("Local AI Milestone", parsed[0].title)
+
+        // Verify IDM Multi-Thread Turbo Download segment splitting
+        val segments = TurboDownloadManager.computeSegments(totalBytes = 10_000_000L, threadCount = 6)
+        assertEquals(6, segments.size)
+        assertEquals(0L, segments.first().start)
+        assertEquals(9_999_999L, segments.last().end)
+        for (i in 1 until segments.size) {
+            assertEquals(segments[i - 1].end + 1L, segments[i].start)
+        }
+        assertEquals("1.0 MB", TurboDownloadManager.formatBytes(1024L * 1024L))
+        assertEquals("2.0 MB/s", TurboDownloadManager.formatSpeed(2L * 1024L * 1024L))
     }
 }

@@ -81,8 +81,12 @@ class PrivacyConfig(context: Context) {
         set(v) = prefs.edit().putBoolean("bionic_reading", v).apply()
 
     var weatherCity: String
-        get() = prefs.getString("weather_city", "Jakarta") ?: "Jakarta"
+        get() = prefs.getString("weather_city", "AUTO") ?: "AUTO"
         set(v) = prefs.edit().putString("weather_city", v).apply()
+
+    var downloadThreads: Int
+        get() = prefs.getInt("download_threads", 6).coerceIn(2, 8)
+        set(v) = prefs.edit().putInt("download_threads", v.coerceIn(2, 8)).apply()
 
     var vibeMode: VibeMode
         get() = VibeMode.fromName(prefs.getString("vibe_mode", VibeMode.NORMAL.name))

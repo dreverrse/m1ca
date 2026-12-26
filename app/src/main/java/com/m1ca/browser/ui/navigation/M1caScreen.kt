@@ -18,7 +18,7 @@ enum class M1caScreen(
     HOME(M1caNavTab.HOME, true),
     BROWSER_VIEW(M1caNavTab.EXPLORE, true),
     SPLIT_VIEW(M1caNavTab.EXPLORE, false),
-    TAB_MANAGER(M1caNavTab.LIBRARY, true),
+    TAB_MANAGER(M1caNavTab.DOWNLOADS, true),
 
     // Dedicated AI & X-Ray Workspace
     AI_CHAT(M1caNavTab.AGENT, true),
@@ -33,13 +33,13 @@ enum class M1caScreen(
     ADBLOCK_SETTINGS(M1caNavTab.SETTINGS, false),
     WEBSITE_PERMISSIONS(M1caNavTab.SETTINGS, false),
 
-    // Dedicated Library & Reading Pages
-    BOOKMARKS(M1caNavTab.LIBRARY, true),
-    KNOWLEDGE_CARDS(M1caNavTab.LIBRARY, true),
-    HISTORY(M1caNavTab.LIBRARY, true),
-    DOWNLOADS(M1caNavTab.LIBRARY, true),
-    READER_MODE(M1caNavTab.LIBRARY, false),
+    // Downloads & Library
+    DOWNLOADS(M1caNavTab.DOWNLOADS, true),
+    BOOKMARKS(M1caNavTab.DOWNLOADS, true),
+    KNOWLEDGE_CARDS(M1caNavTab.DOWNLOADS, true),
+    HISTORY(M1caNavTab.DOWNLOADS, true),
+    READER_MODE(M1caNavTab.DOWNLOADS, false),
 
-    // Settings (clean, zero m1ca MAX / paywall)
+    // Settings
     SETTINGS(M1caNavTab.SETTINGS, true)
 }
