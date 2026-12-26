@@ -104,6 +104,14 @@ class PrivacyConfig(context: Context) {
         get() = prefs.getBoolean("reader_serif", false)
         set(v) = prefs.edit().putBoolean("reader_serif", v).apply()
 
+    var aiProvider: String
+        get() = prefs.getString("ai_provider", "ON_DEVICE") ?: "ON_DEVICE"
+        set(v) = prefs.edit().putString("ai_provider", v.trim()).apply()
+
+    var activeThemeId: String
+        get() = prefs.getString("active_theme_id", "").orEmpty()
+        set(v) = prefs.edit().putString("active_theme_id", v.trim()).apply()
+
     var aiEndpointUrl: String
         get() = prefs.getString("ai_endpoint", "").orEmpty()
         set(v) = prefs.edit().putString("ai_endpoint", v.trim()).apply()

@@ -332,11 +332,40 @@ object M1caAiEngine {
     }
 
     fun callOptionalByokApi(prompt: String, snapshot: PageSnapshot?, config: PrivacyConfig): String? {
-        val endpoint = config.aiEndpointUrl.trim()
-        val apiKey = config.aiApiKey.trim()
-        if (endpoint.isEmpty() || apiKey.isEmpty() || !endpoint.startsWith("https://")) return null
+        val ctx = redactedContext(snapshot)
+        val system = "You are m1ca AI, a fast privacy browser assistant. Active page: ${redactText(snapshot?.title ?: "None", 200)}.\n$ctx"
+        return callProviderText(system, redactText(prompt, 2000), config, maxTokens = 450)
+    }
 
-        // The key leaves the device only through a host the user vetted.
+    /**
+     * Multi-Provider AI Client supporting OpenAI, Anthropic Claude, Google Gemini, OpenRouter,
+     * Groq, DeepSeek, and Hermes / Custom OpenAI-compatible backends.
+     * Every call passes through Hermes Agent's RequestGate & AuditLog.
+     */
+    fun callProviderText(
+        systemPrompt: String,
+        userPrompt: String,
+        config: PrivacyConfig,
+        maxTokens: Int = 450
+    ): String? {
+        val provider = AiProvider.fromName(config.aiProvider)
+        if (provider == AiProvider.ON_DEVICE) return null
+        val apiKey = config.aiApiKey.trim()
+        if (apiKey.isEmpty()) return null
+
+        val rawEndpoint = config.aiEndpointUrl.trim().ifEmpty { provider.defaultEndpoint }
+        val model = config.aiModelName.trim().ifEmpty { provider.defaultModel }
+        val endpoint = if (provider == AiProvider.GEMINI || rawEndpoint.contains("generativelanguage.googleapis.com")) {
+            if (rawEndpoint.contains(":generateContent")) {
+                rawEndpoint.replace("{model}", model)
+            } else {
+                "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
+            }
+        } else {
+            rawEndpoint
+        }
+        if (endpoint.isEmpty() || !endpoint.startsWith("https://")) return null
+
         val host = AdBlockEngine.extractHost(endpoint.lowercase(Locale.ROOT)).orEmpty()
         val confirmed = host in config.sessionConfirmedByokHosts
         val gate = RequestGate.decide(
@@ -355,33 +384,72 @@ object M1caAiEngine {
             return null
         }
 
-        // Local rate limit: a UI retry storm must not burn the user's quota.
         if (!allowByokCall()) {
             AuditLog.recordEvent(host, "BYOK", "block", "RATE_LIMITED", "min interval not elapsed")
             return null
         }
 
+        val isClaude = provider == AiProvider.CLAUDE || host.contains("anthropic.com")
+        val isGemini = provider == AiProvider.GEMINI || host.contains("generativelanguage.googleapis.com")
+
         return runCatching {
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 10_000
-                readTimeout = 20_000
+                connectTimeout = 12_000
+                readTimeout = 24_000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("Authorization", "Bearer $apiKey")
                 setRequestProperty("DNT", "1")
+                when {
+                    isClaude -> {
+                        setRequestProperty("x-api-key", apiKey)
+                        setRequestProperty("anthropic-version", "2023-06-01")
+                    }
+                    isGemini -> {
+                        setRequestProperty("x-goog-api-key", apiKey)
+                    }
+                    else -> {
+                        setRequestProperty("Authorization", "Bearer $apiKey")
+                    }
+                }
             }
-            val ctx = redactedContext(snapshot)
-            val messages = JSONArray().apply {
-                put(JSONObject().put("role", "system").put("content", "You are m1ca AI, a fast privacy browser assistant. Active page: ${redactText(snapshot?.title ?: "None", 200)}.\n$ctx"))
-                put(JSONObject().put("role", "user").put("content", redactText(prompt, 2000)))
+
+            val payload = when {
+                isClaude -> JSONObject()
+                    .put("model", model)
+                    .put("max_tokens", maxTokens)
+                    .put("system", systemPrompt)
+                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", userPrompt)))
+                    .toString()
+
+                isGemini -> JSONObject()
+                    .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
+                    .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", userPrompt)))))
+                    .put("generationConfig", JSONObject().put("maxOutputTokens", maxTokens))
+                    .toString()
+
+                else -> JSONObject()
+                    .put("model", model)
+                    .put(
+                        "messages",
+                        JSONArray()
+                            .put(JSONObject().put("role", "system").put("content", systemPrompt))
+                            .put(JSONObject().put("role", "user").put("content", userPrompt))
+                    )
+                    .put("max_tokens", maxTokens)
+                    .toString()
             }
-            val payload = JSONObject().put("model", config.aiModelName).put("messages", messages).put("max_tokens", 450).toString()
-            AuditLog.recordEvent(host, "BYOK", "allow", "ALLOWED", "${payload.length} chars sent")
+
+            AuditLog.recordEvent(host, "BYOK", "allow", "ALLOWED", "${provider.displayName} (${payload.length} chars)")
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload) }
             if (conn.responseCode in 200..299) {
                 val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
-                JSONObject(body).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content")?.trim()?.ifEmpty { null }
+                val json = JSONObject(body)
+                when {
+                    isClaude -> json.optJSONArray("content")?.optJSONObject(0)?.optString("text")?.trim()?.ifEmpty { null }
+                    isGemini -> json.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)?.optString("text")?.trim()?.ifEmpty { null }
+                    else -> json.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content")?.trim()?.ifEmpty { null }
+                }
             } else null
         }.getOrNull()
     }

@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
             onAntiScreenshotToggle = { enabled -> applyAntiScreenshotFlag(enabled) },
             onFullscreenChanged = { isFullscreen -> applyFullscreenSystemUi(isFullscreen) },
             onRequestFileChooser = { callback, params -> launchFileChooser(callback, params) },
-            onThemeChanged = { isDark -> applySystemBarsTheme(isDark) }
+            onThemeChanged = { isDark, barColor -> applySystemBarsTheme(isDark, barColor) }
         )
 
         val externalUrl = extractExternalUrl(intent)
@@ -162,8 +162,8 @@ class MainActivity : ComponentActivity() {
     }
 
     @Suppress("DEPRECATION")
-    private fun applySystemBarsTheme(isDark: Boolean) {
-        val barColor = if (isDark) 0xFF000000.toInt() else 0xFFF2F2F7.toInt()
+    private fun applySystemBarsTheme(isDark: Boolean, customBarColor: Int? = null) {
+        val barColor = customBarColor ?: if (isDark) 0xFF000000.toInt() else 0xFFF2F2F7.toInt()
         window.statusBarColor = barColor
         window.navigationBarColor = barColor
         WindowCompat.getInsetsController(window, window.decorView).apply {

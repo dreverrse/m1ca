@@ -35,6 +35,10 @@ import androidx.webkit.WebViewFeature
 import com.m1ca.browser.ai.AgentTaskRecord
 import com.m1ca.browser.ai.AgentTaskStatus
 import com.m1ca.browser.ai.AiChatMessage
+import com.m1ca.browser.ai.AiProvider
+import com.m1ca.browser.ai.AiThemeEngine
+import com.m1ca.browser.ai.AiThemeStore
+import com.m1ca.browser.ai.CustomThemeSpec
 import com.m1ca.browser.ai.M1caAiEngine
 import com.m1ca.browser.ai.PageSnapshot
 import com.m1ca.browser.ai.PageSummaryResult
@@ -135,7 +139,7 @@ class M1caBrowserController(
     private val onAntiScreenshotToggle: (Boolean) -> Unit,
     private val onFullscreenChanged: (Boolean) -> Unit,
     private val onRequestFileChooser: (ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams?) -> Boolean,
-    private val onThemeChanged: (Boolean) -> Unit = {}
+    private val onThemeChanged: (Boolean, Int?) -> Unit = { _, _ -> }
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val bgExecutor = Executors.newFixedThreadPool(2)
@@ -169,11 +173,20 @@ class M1caBrowserController(
     var isDarkMode by mutableStateOf(config.appDarkMode)
         private set
 
+    val themeStore = AiThemeStore(context)
+    val savedAiThemes = mutableStateListOf<CustomThemeSpec>()
+    var activeAiTheme by mutableStateOf<CustomThemeSpec?>(null)
+        private set
+    var isGeneratingTheme by mutableStateOf(false)
+        private set
+
     fun updateDarkMode(enabled: Boolean) {
         config.appDarkMode = enabled
+        config.activeThemeId = ""
+        activeAiTheme = null
         isDarkMode = enabled
-        M1caColors.setDarkMode(enabled)
-        onThemeChanged(enabled)
+        M1caColors.applyCustomPalette(null, cornerRadiusDp = 16, fontStyle = "sans", fallbackDark = enabled)
+        onThemeChanged(enabled, null)
         configRevision++
     }
 
@@ -181,6 +194,49 @@ class M1caBrowserController(
         val next = !isDarkMode
         updateDarkMode(next)
         onToast(if (next) "Dark Mode ON" else "Light Mode ON")
+    }
+
+    fun applyAiTheme(theme: CustomThemeSpec) {
+        val palette = theme.toM1caPalette()
+        activeAiTheme = theme
+        isDarkMode = theme.isDark
+        config.appDarkMode = theme.isDark
+        config.activeThemeId = theme.id
+        M1caColors.applyCustomPalette(palette, cornerRadiusDp = theme.cornerRadiusDp, fontStyle = theme.fontStyle, fallbackDark = theme.isDark)
+        onThemeChanged(theme.isDark, theme.canvasColorInt())
+        configRevision++
+    }
+
+    fun resetToDefaultTheme() {
+        updateDarkMode(isDarkMode)
+        onToast("Default iPhone theme restored")
+    }
+
+    fun deleteAiTheme(id: String) {
+        themeStore.remove(id)
+        savedAiThemes.removeAll { it.id == id }
+        if (activeAiTheme?.id == id) {
+            updateDarkMode(isDarkMode)
+        }
+    }
+
+    fun generateAndApplyAiTheme(prompt: String, onDone: ((CustomThemeSpec) -> Unit)? = null) {
+        val clean = prompt.trim()
+        if (clean.isEmpty() || isGeneratingTheme) return
+        isGeneratingTheme = true
+        bgExecutor.execute {
+            val (theme, usedExternalAi) = AiThemeEngine.generateTheme(clean, config)
+            themeStore.saveTheme(theme)
+            mainHandler.post {
+                savedAiThemes.removeAll { it.id == theme.id }
+                savedAiThemes.add(0, theme)
+                applyAiTheme(theme)
+                isGeneratingTheme = false
+                val src = if (usedExternalAi) AiProvider.fromName(config.aiProvider).displayName else "m1ca Local AI"
+                onToast("Theme \"${theme.name}\" applied ($src)")
+                onDone?.invoke(theme)
+            }
+        }
     }
 
     // Live Auto-Detect Weather
@@ -257,12 +313,17 @@ class M1caBrowserController(
         bookmarks.addAll(bookmarkStore.getAll())
         downloads.addAll(downloadStore.getAll())
         knowledgeCards.addAll(knowledgeStore.getAll())
+        savedAiThemes.addAll(themeStore.getAll())
+        val savedActiveId = config.activeThemeId
+        if (savedActiveId.isNotBlank()) {
+            savedAiThemes.firstOrNull { it.id == savedActiveId }?.let { applyAiTheme(it) }
+        }
         aiNews.addAll(LiveFeedsEngine.FALLBACK_AI_NEWS)
         chatMessages.add(
             AiChatMessage(
-                text = "Welcome to m1ca AI.\nAsk me to check clickbait, summarize your active page, scan Page X-Ray, or search Google privately.",
+                text = "Welcome to m1ca AI.\nAsk anything, connect OpenAI / Claude / Gemini / Hermes, or type \"buat tema matcha\" to redesign the browser live.",
                 isUser = false,
-                meta = "m1ca Rust AI"
+                meta = "m1ca AI"
             )
         )
         createTab(initialUrl = null, space = TabSpace.FOCUS, switchTo = true)
@@ -822,11 +883,28 @@ class M1caBrowserController(
         if (clean.isEmpty()) return
         chatMessages.add(AiChatMessage(text = clean, isUser = true, meta = "You"))
         isAiThinking = true
+        val lower = clean.lowercase(Locale.ROOT)
+        val wantsTheme = listOf("buat tema", "bikin tema", "ubah tema", "ganti tema", "create theme", "make a theme", "design a theme", "generate theme").any { lower.contains(it) }
+        if (wantsTheme) {
+            generateAndApplyAiTheme(clean) { theme ->
+                chatMessages.add(
+                    AiChatMessage(
+                        text = "Tema \"${theme.name}\" sudah dibuat dan langsung diterapkan!\nCanvas: ${theme.canvasHex} • Accent: ${theme.accentHex} • Font: ${theme.fontStyle}\nKamu bisa kelola atau reset kapan saja di AI Theme Studio.",
+                        isUser = false,
+                        meta = "m1ca Theme Architect"
+                    )
+                )
+                isAiThinking = false
+            }
+            return
+        }
+
         refreshPageSnapshot { snap ->
             bgExecutor.execute {
                 val byokReply = M1caAiEngine.callOptionalByokApi(clean, snap, config)
+                val provider = AiProvider.fromName(config.aiProvider)
                 val replyMsg = if (byokReply != null) {
-                    AiChatMessage(text = byokReply, isUser = false, meta = "BYOK (${config.aiModelName})")
+                    AiChatMessage(text = byokReply, isUser = false, meta = "${provider.displayName} (${config.aiModelName})")
                 } else {
                     M1caAiEngine.generateLocalChatReply(clean, snap, sessionAdsBlocked, sessionParamsStripped, config.searchEngine)
                 }

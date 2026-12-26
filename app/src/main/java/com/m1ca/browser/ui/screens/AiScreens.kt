@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -34,11 +35,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.m1ca.browser.ai.AgentTaskStatus
+import com.m1ca.browser.ai.AiProvider
+import com.m1ca.browser.ai.CustomThemeSpec
 import com.m1ca.browser.browser.M1caBrowserController
 import com.m1ca.browser.design.IconsaxGlyph
 import com.m1ca.browser.design.IconsaxIcon
@@ -59,6 +63,7 @@ import java.util.Locale
 fun AiWorkspaceSegmentBar(active: M1caScreen, onSelect: (M1caScreen) -> Unit) {
     val items = listOf(
         M1caScreen.AI_CHAT to "Chat",
+        M1caScreen.AI_THEME_STUDIO to "Themes",
         M1caScreen.AGENT_MODE to "Agent",
         M1caScreen.RESEARCH_MODE to "Research",
         M1caScreen.PAGE_SUMMARY to "Summary",
@@ -125,7 +130,7 @@ fun AiChatScreen(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            listOf("Check clickbait & summarize", "Page X-Ray audit", "Google latest AI models").forEach { chip ->
+            listOf("Buat tema Kyoto Matcha", "Buat tema OLED Lavender", "Check clickbait & summarize", "Page X-Ray audit").forEach { chip ->
                 GlassCapsule(selected = false, onClick = { controller.sendAiChat(chip) }, contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp)) {
                     Text(chip, style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary))
                 }
@@ -153,11 +158,186 @@ fun AiChatScreen(
             value = input,
             onValueChange = { input = it },
             onSubmit = { val p = input; input = ""; controller.sendAiChat(p) },
-            modeLabel = if (controller.config.aiApiKey.isNotBlank()) "BYOK" else "Auto",
-            onModeClick = { onNavigate(M1caScreen.AGENT_MODE) },
-            placeholder = "Ask m1ca AI, check clickbait, or search Google…",
+            modeLabel = AiProvider.fromName(controller.config.aiProvider).displayName,
+            onModeClick = { onNavigate(M1caScreen.SETTINGS) },
+            placeholder = "Ask OpenAI / Claude / Gemini / Hermes or type 'buat tema…'",
             isBusy = controller.isAiThinking
         )
+    }
+}
+
+/**
+ * AI Generative Theme Studio — Users describe ANY browser aesthetic in a prompt and AI (Hermes / OpenAI /
+ * Claude / Gemini / Local fallback) generates & applies a live solid color + font + radius theme!
+ */
+@Composable
+fun AiThemeStudioScreen(
+    controller: M1caBrowserController,
+    onNavigate: (M1caScreen) -> Unit
+) {
+    var prompt by remember { mutableStateOf("") }
+    val provider = AiProvider.fromName(controller.config.aiProvider)
+    val activeTheme = controller.activeAiTheme
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(M1caColors.Canvas)
+            .padding(horizontal = M1caSpacing.lg)
+            .padding(bottom = M1caSpacing.FloatingNavClearance)
+    ) {
+        Spacer(Modifier.height(16.dp))
+        AiWorkspaceSegmentBar(active = M1caScreen.AI_THEME_STUDIO, onSelect = onNavigate)
+        Spacer(Modifier.height(12.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("AI Theme Studio", style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    "Powered by ${provider.displayName} • Redesign m1ca with a prompt",
+                    style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlue),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (activeTheme != null) {
+                Spacer(Modifier.width(8.dp))
+                GlassCapsule(selected = false, onClick = { controller.resetToDefaultTheme() }) {
+                    Text("Reset", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Danger))
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        M1caFloatingComposer(
+            value = prompt,
+            onValueChange = { prompt = it },
+            onSubmit = {
+                val p = prompt
+                prompt = ""
+                controller.generateAndApplyAiTheme(p)
+            },
+            modeLabel = if (controller.isGeneratingTheme) "Styling…" else "Generate",
+            onModeClick = {
+                if (prompt.isNotBlank()) {
+                    val p = prompt
+                    prompt = ""
+                    controller.generateAndApplyAiTheme(p)
+                }
+            },
+            placeholder = "e.g. Kyoto matcha cream minimal, OLED purple neon, warm magazine paper…",
+            isBusy = controller.isGeneratingTheme
+        )
+
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(
+                "Kyoto Matcha Cream",
+                "OLED Black Lavender",
+                "Warm Editorial Paper Serif",
+                "Sakura Pastel Minimal",
+                "Cyber Terminal Mono",
+                "Nordic Ice Blue"
+            ).forEach { idea ->
+                GlassCapsule(
+                    selected = false,
+                    onClick = { controller.generateAndApplyAiTheme(idea) },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text(idea, style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary))
+                }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Text("SAVED AI THEMES (${controller.savedAiThemes.size})", style = MaterialTheme.typography.labelSmall)
+        Spacer(Modifier.height(8.dp))
+
+        if (controller.savedAiThemes.isEmpty()) {
+            GlassCard {
+                IconsaxIcon(IconsaxGlyph.MAGIC_PEN, 22.dp, M1caColors.SkyBlue)
+                Spacer(Modifier.height(8.dp))
+                Text("Create your first AI browser theme", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Type any vibe, color, or style above — or tap an inspiration pill — to instantly restyle m1ca's colors, cards, dock, and font.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(controller.savedAiThemes, key = { it.id }) { theme ->
+                    AiThemeItemCard(
+                        theme = theme,
+                        isActive = activeTheme?.id == theme.id,
+                        onApply = { controller.applyAiTheme(theme) },
+                        onDelete = { controller.deleteAiTheme(theme.id) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiThemeItemCard(
+    theme: CustomThemeSpec,
+    isActive: Boolean,
+    onApply: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val swatches = listOf(theme.canvasHex, theme.surfaceHex, theme.accentHex, theme.textPrimaryHex)
+    GlassCard(
+        highlighted = isActive,
+        contentPadding = PaddingValues(14.dp),
+        onClick = onApply
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                swatches.forEach { hex ->
+                    val color = runCatching {
+                        Color((0xFF000000L or hex.removePrefix("#").toLong(16)).toInt())
+                    }.getOrDefault(M1caColors.SkyBlue)
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(color)
+                            .border(0.75.dp, M1caColors.GlassBorderStrong, CircleShape)
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(theme.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    "${if (theme.isDark) "Dark" else "Light"} • ${theme.fontStyle} • ${theme.cornerRadiusDp}dp",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (isActive) {
+                IconsaxIcon(IconsaxGlyph.TICK_CIRCLE, 18.dp, M1caColors.Emerald)
+                Spacer(Modifier.width(10.dp))
+            }
+            IconsaxIcon(IconsaxGlyph.TRASH, 16.dp, M1caColors.TextMuted, Modifier.clickable(onClick = onDelete))
+        }
     }
 }
 

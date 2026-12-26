@@ -58,6 +58,7 @@ import com.m1ca.browser.ui.screens.AgentModeScreen
 import com.m1ca.browser.ui.screens.AgentOnboardingScreen
 import com.m1ca.browser.ui.screens.AgentTasksScreen
 import com.m1ca.browser.ui.screens.AiChatScreen
+import com.m1ca.browser.ui.screens.AiThemeStudioScreen
 import com.m1ca.browser.ui.screens.BookmarksScreen
 import com.m1ca.browser.ui.screens.BrowserOnboardingScreen
 import com.m1ca.browser.ui.screens.BrowserViewScreen
@@ -216,6 +217,7 @@ fun M1caApp(
                     M1caScreen.SPLIT_VIEW -> SplitViewScreen(controller) { goBackOrExit() }
                     M1caScreen.TAB_MANAGER -> TabManagerScreen(controller, { navigateTo(M1caScreen.BROWSER_VIEW) }, ::navigateTo)
                     M1caScreen.AI_CHAT -> AiChatScreen(controller, ::navigateTo, ::openUrl)
+                    M1caScreen.AI_THEME_STUDIO -> AiThemeStudioScreen(controller, ::navigateTo)
                     M1caScreen.AGENT_MODE -> AgentModeScreen(controller, ::navigateTo)
                     M1caScreen.RESEARCH_MODE -> ResearchModeScreen(controller, ::navigateTo, ::openUrl)
                     M1caScreen.PAGE_SUMMARY -> PageSummaryScreen(controller, ::navigateTo)

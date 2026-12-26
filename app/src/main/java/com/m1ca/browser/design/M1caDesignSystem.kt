@@ -191,9 +191,26 @@ object M1caColors {
     var activePalette by mutableStateOf(LightM1caPalette)
         private set
 
+    var customPalette by mutableStateOf<M1caPalette?>(null)
+        private set
+
+    var customCornerRadiusDp by mutableStateOf(16)
+        private set
+
+    var customFontStyle by mutableStateOf("sans")
+        private set
+
     fun setDarkMode(dark: Boolean) {
+        if (customPalette != null) return
         val target = if (dark) DarkM1caPalette else LightM1caPalette
         if (activePalette !== target) activePalette = target
+    }
+
+    fun applyCustomPalette(palette: M1caPalette?, cornerRadiusDp: Int = 16, fontStyle: String = "sans", fallbackDark: Boolean = false) {
+        customPalette = palette
+        customCornerRadiusDp = cornerRadiusDp.coerceIn(10, 26)
+        customFontStyle = fontStyle
+        activePalette = palette ?: if (fallbackDark) DarkM1caPalette else LightM1caPalette
     }
 
     val isDark: Boolean get() = activePalette.isDark
@@ -383,89 +400,99 @@ fun M1caLogoBadge(
     M1caLogoMark(height = size * 0.72f, tint = M1caColors.TextPrimary, modifier = modifier)
 }
 
-private fun buildM1caTypography(p: M1caPalette): Typography = Typography(
-    displaySmall = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 27.sp,
-        lineHeight = 33.sp,
-        letterSpacing = (-0.6).sp,
-        color = p.textPrimary
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = (-0.4).sp,
-        color = p.textPrimary
-    ),
-    titleLarge = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 17.sp,
-        lineHeight = 22.sp,
-        letterSpacing = (-0.25).sp,
-        color = p.textPrimary
-    ),
-    titleMedium = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-        letterSpacing = (-0.15).sp,
-        color = p.textPrimary
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 21.sp,
-        color = p.textPrimary
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-        color = p.textSecondary
-    ),
-    labelLarge = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 13.5.sp,
-        lineHeight = 18.sp,
-        color = p.textPrimary
-    ),
-    labelMedium = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 15.sp,
-        color = p.textSecondary
-    ),
-    labelSmall = TextStyle(
-        fontFamily = PlusJakartaFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 13.sp,
-        letterSpacing = 0.15.sp,
-        color = p.textMuted
+private fun buildM1caTypography(p: M1caPalette, fontStyle: String): Typography {
+    val uiFamily = when (fontStyle) {
+        "serif" -> LoraSerifFamily
+        "mono" -> JetBrainsMonoFamily
+        else -> PlusJakartaFontFamily
+    }
+    return Typography(
+        displaySmall = TextStyle(
+            fontFamily = uiFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 27.sp,
+            lineHeight = 33.sp,
+            letterSpacing = (-0.6).sp,
+            color = p.textPrimary
+        ),
+        headlineMedium = TextStyle(
+            fontFamily = uiFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 22.sp,
+            lineHeight = 28.sp,
+            letterSpacing = (-0.4).sp,
+            color = p.textPrimary
+        ),
+        titleLarge = TextStyle(
+            fontFamily = uiFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 17.sp,
+            lineHeight = 22.sp,
+            letterSpacing = (-0.25).sp,
+            color = p.textPrimary
+        ),
+        titleMedium = TextStyle(
+            fontFamily = uiFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            letterSpacing = (-0.15).sp,
+            color = p.textPrimary
+        ),
+        bodyLarge = TextStyle(
+            fontFamily = uiFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = 15.sp,
+            lineHeight = 21.sp,
+            color = p.textPrimary
+        ),
+        bodyMedium = TextStyle(
+            fontFamily = uiFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            color = p.textSecondary
+        ),
+        labelLarge = TextStyle(
+            fontFamily = uiFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.5.sp,
+            lineHeight = 18.sp,
+            color = p.textPrimary
+        ),
+        labelMedium = TextStyle(
+            fontFamily = uiFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 12.sp,
+            lineHeight = 15.sp,
+            color = p.textSecondary
+        ),
+        labelSmall = TextStyle(
+            fontFamily = uiFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+            letterSpacing = 0.15.sp,
+            color = p.textMuted
+        )
     )
-)
+}
 
 @Composable
 fun M1caTheme(
     darkTheme: Boolean = M1caColors.isDark,
     content: @Composable () -> Unit
 ) {
-    M1caColors.setDarkMode(darkTheme)
+    if (M1caColors.customPalette == null) {
+        M1caColors.setDarkMode(darkTheme)
+    }
     val palette = M1caColors.activePalette
-    val colorScheme = remember(darkTheme) {
-        if (darkTheme) {
+    val fontStyle = M1caColors.customFontStyle
+    val colorScheme = remember(palette) {
+        if (palette.isDark) {
             darkColorScheme(
                 primary = palette.skyBlue,
-                onPrimary = Color.White,
+                onPrimary = palette.onWhite,
                 secondary = palette.skyBlueSoft,
                 onSecondary = palette.textPrimary,
                 background = palette.canvas,
@@ -481,7 +508,7 @@ fun M1caTheme(
         } else {
             lightColorScheme(
                 primary = palette.skyBlue,
-                onPrimary = Color.White,
+                onPrimary = palette.onWhite,
                 secondary = palette.skyBlueLight,
                 onSecondary = palette.textPrimary,
                 background = palette.canvas,
@@ -496,7 +523,7 @@ fun M1caTheme(
             )
         }
     }
-    val typography = remember(darkTheme) { buildM1caTypography(palette) }
+    val typography = remember(palette, fontStyle) { buildM1caTypography(palette, fontStyle) }
 
     MaterialTheme(
         colorScheme = colorScheme,

@@ -16,6 +16,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,8 +62,6 @@ import com.m1ca.browser.browser.M1caBrowserController
 import com.m1ca.browser.data.Bookmark
 import com.m1ca.browser.data.LiveFeedsEngine
 import com.m1ca.browser.data.TabSpace
-import com.m1ca.browser.design.GitHubLogoBadge
-import com.m1ca.browser.design.GoogleLogoBadge
 import com.m1ca.browser.design.IconsaxGlyph
 import com.m1ca.browser.design.IconsaxIcon
 import com.m1ca.browser.design.JetBrainsMonoFamily
@@ -73,9 +73,9 @@ import com.m1ca.browser.design.M1caSpacing
 import com.m1ca.browser.design.SearchEngineBadge
 import com.m1ca.browser.design.SmokedGlassBox
 import com.m1ca.browser.design.WeatherConditionIcon
-import com.m1ca.browser.design.YouTubeLogoBadge
 import com.m1ca.browser.design.springClickable
 import com.m1ca.browser.privacy.SearchEngine
+import kotlinx.coroutines.delay
 import com.m1ca.browser.ui.components.BrowserTabCard
 import com.m1ca.browser.ui.components.BrowserToolbar
 import com.m1ca.browser.ui.components.GlassBottomSheet
@@ -87,11 +87,22 @@ import com.m1ca.browser.ui.components.GlassModal
 import com.m1ca.browser.ui.components.GlassSearchBar
 import com.m1ca.browser.ui.navigation.M1caScreen
 
+private val AI_PLACEHOLDER_PROMPTS = listOf(
+    "Ask anything or explore the web…",
+    "Design a Kyoto matcha theme…",
+    "Summarize today's AI research…",
+    "Compare Rust and Go speeds…",
+    "Build an OLED lavender theme…",
+    "Explain quantum error correction…",
+    "Browse anything with zero trackers…"
+)
+
 /**
- * Ultra-Clean iPhone-Style Solid Home Screen (ZERO gradients, ZERO clutter):
- * - Top bar: Auto-detect live Weather pill with custom iOS weather vector icon + Dark/Light toggle + Burn
- * - Center Hero: Pure transparent backgroundless m1ca emblem + Direct Search Bar with clickable Search Engine right inside!
- * - Clean minimal borderless iOS shortcut row (pinned custom bookmarks + quick essentials)
+ * Pure Clean Centered iPhone Home Screen:
+ * - Top bar: Auto-Detect Weather pill + Dark/Light toggle + Burn
+ * - Dead-Center Hero: PURE transparent m1ca stepped-M logo (NO text) + Centered Search Bar with
+ *   directly clickable Search Engine switcher + live animated AI typewriter placeholder!
+ * - Zero default shortcut clutter (YouTube, DuckDuckGo, GitHub, Google removed)
  */
 @Composable
 fun HomeScreen(
@@ -108,301 +119,291 @@ fun HomeScreen(
     var showEnginePicker by remember { mutableStateOf(false) }
     var showCityModal by remember { mutableStateOf(false) }
     var showBurnModal by remember { mutableStateOf(false) }
-    var showAddBookmarkModal by remember { mutableStateOf(false) }
+
+    // Smooth random AI typewriter placeholder animation (pauses automatically while user types)
+    var animatedPlaceholder by remember { mutableStateOf("") }
+    LaunchedEffect(searchQuery.isEmpty()) {
+        if (searchQuery.isNotEmpty()) return@LaunchedEffect
+        var idx = (System.currentTimeMillis() % AI_PLACEHOLDER_PROMPTS.size).toInt()
+        while (true) {
+            val target = AI_PLACEHOLDER_PROMPTS[idx % AI_PLACEHOLDER_PROMPTS.size]
+            for (c in 1..target.length) {
+                animatedPlaceholder = target.substring(0, c)
+                delay(42L)
+            }
+            delay(1900L)
+            for (c in target.length downTo 0) {
+                animatedPlaceholder = target.substring(0, c)
+                delay(22L)
+            }
+            delay(260L)
+            idx = (idx + 1) % AI_PLACEHOLDER_PROMPTS.size
+        }
+    }
 
     val pinnedBookmarks = controller.bookmarks.filter { it.pinnedToHome }
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(M1caColors.Canvas)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = M1caSpacing.xl)
     ) {
-        Spacer(Modifier.height(14.dp))
-
-        // Clean Top Row: Auto-Detect Weather Pill (left) + Dark/Light & Burn buttons (right)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(M1caRadius.capsule))
-                    .background(M1caColors.ElevatedSurface)
-                    .border(0.75.dp, M1caColors.GlassBorder, RoundedCornerShape(M1caRadius.capsule))
-                    .springClickable { showCityModal = true }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                WeatherConditionIcon(
-                    weatherCode = weather.weatherCode,
-                    isDay = weather.isDay,
-                    size = 24.dp
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "${weather.temperatureC}°",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    maxLines = 1
-                )
-                Spacer(Modifier.width(6.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = weather.city,
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = weather.condition,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            // Solid 1-tap Light / Dark Mode button
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(M1caColors.ElevatedSurface)
-                    .border(0.75.dp, M1caColors.GlassBorder, CircleShape)
-                    .springClickable { controller.toggleDarkMode() },
-                contentAlignment = Alignment.Center
-            ) {
-                IconsaxIcon(
-                    glyph = if (controller.isDarkMode) IconsaxGlyph.SUN else IconsaxGlyph.MOON,
-                    size = 18.dp,
-                    tint = M1caColors.SkyBlue
-                )
-            }
-
-            // Solid 1-tap Burn button
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(M1caColors.ElevatedSurface)
-                    .border(0.75.dp, M1caColors.GlassBorder, CircleShape)
-                    .springClickable { showBurnModal = true },
-                contentAlignment = Alignment.Center
-            ) {
-                IconsaxIcon(IconsaxGlyph.BROOM, 18.dp, M1caColors.Danger)
-            }
-        }
-
-        Spacer(Modifier.height(64.dp))
-
-        // Pure Transparent Backgroundless m1ca Stepped-M Logo + Wordmark
+        val viewportHeight = maxHeight
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            M1caLogoMark(height = 54.dp, tint = M1caColors.TextPrimary)
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "m1ca",
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
-            )
-        }
-
-        Spacer(Modifier.height(28.dp))
-
-        // Clean Solid iPhone Search Bar with Directly Clickable Search Engine Switcher!
-        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(M1caRadius.capsule))
-                .background(M1caColors.ElevatedSurface)
-                .border(
-                    width = if (showEnginePicker || searchQuery.isNotEmpty()) 1.2.dp else 0.75.dp,
-                    color = if (showEnginePicker || searchQuery.isNotEmpty()) M1caColors.SkyBlue else M1caColors.GlassBorder,
-                    shape = RoundedCornerShape(M1caRadius.capsule)
-                )
-                .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = viewportHeight)
+                .padding(horizontal = M1caSpacing.xl)
         ) {
-            // Clickable Search Engine Badge right inside the search bar!
+            Spacer(Modifier.height(14.dp))
+
+            // Clean Top Row: Auto-Detect Weather Pill (left) + Dark/Light & Burn buttons (right)
             Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(M1caRadius.capsule))
-                    .background(M1caColors.Canvas)
-                    .springClickable { showEnginePicker = !showEnginePicker }
-                    .padding(start = 5.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                SearchEngineBadge(engine = currentEngine, size = 26.dp)
-                Spacer(Modifier.width(5.dp))
-                IconsaxIcon(
-                    glyph = if (showEnginePicker) IconsaxGlyph.ARROW_UP else IconsaxGlyph.ARROW_RIGHT,
-                    size = 11.dp,
-                    tint = M1caColors.TextSecondary
-                )
-            }
-
-            Spacer(Modifier.width(10.dp))
-
-            Box(modifier = Modifier.weight(1f)) {
-                if (searchQuery.isEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(M1caRadius.capsule))
+                        .background(M1caColors.ElevatedSurface)
+                        .border(0.75.dp, M1caColors.GlassBorder, RoundedCornerShape(M1caRadius.capsule))
+                        .springClickable { showCityModal = true }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    WeatherConditionIcon(
+                        weatherCode = weather.weatherCode,
+                        isDay = weather.isDay,
+                        size = 24.dp
+                    )
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Search ${currentEngine.displayName} or URL",
-                        style = MaterialTheme.typography.bodyLarge.copy(color = M1caColors.TextMuted),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = "${weather.temperatureC}°",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = weather.city,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = weather.condition,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(M1caColors.ElevatedSurface)
+                        .border(0.75.dp, M1caColors.GlassBorder, CircleShape)
+                        .springClickable { controller.toggleDarkMode() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    IconsaxIcon(
+                        glyph = if (controller.isDarkMode) IconsaxGlyph.SUN else IconsaxGlyph.MOON,
+                        size = 18.dp,
+                        tint = M1caColors.SkyBlue
                     )
                 }
-                BasicTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = M1caColors.TextPrimary),
-                    cursorBrush = SolidColor(M1caColors.SkyBlue),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(
-                        onGo = {
-                            if (searchQuery.isNotBlank()) {
+
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(M1caColors.ElevatedSurface)
+                        .border(0.75.dp, M1caColors.GlassBorder, CircleShape)
+                        .springClickable { showBurnModal = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    IconsaxIcon(IconsaxGlyph.BROOM, 18.dp, M1caColors.Danger)
+                }
+            }
+
+            // Vertically center the Pure Logo + Search Bar cleanly on every screen size
+            Spacer(Modifier.weight(1f))
+
+            // PURE transparent stepped-M m1ca logo (ZERO background, ZERO text label!)
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                M1caLogoMark(height = 56.dp, tint = M1caColors.TextPrimary)
+            }
+
+            Spacer(Modifier.height(26.dp))
+
+            // Centered Clean Solid Search Bar with Clickable Engine Switcher + AI Typewriter Placeholder
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(M1caRadius.capsule))
+                    .background(M1caColors.ElevatedSurface)
+                    .border(
+                        width = if (showEnginePicker || searchQuery.isNotEmpty()) 1.2.dp else 0.75.dp,
+                        color = if (showEnginePicker || searchQuery.isNotEmpty()) M1caColors.SkyBlue else M1caColors.GlassBorder,
+                        shape = RoundedCornerShape(M1caRadius.capsule)
+                    )
+                    .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(M1caRadius.capsule))
+                        .background(M1caColors.Canvas)
+                        .springClickable { showEnginePicker = !showEnginePicker }
+                        .padding(start = 5.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SearchEngineBadge(engine = currentEngine, size = 26.dp)
+                    Spacer(Modifier.width(5.dp))
+                    IconsaxIcon(
+                        glyph = if (showEnginePicker) IconsaxGlyph.ARROW_UP else IconsaxGlyph.ARROW_RIGHT,
+                        size = 11.dp,
+                        tint = M1caColors.TextSecondary
+                    )
+                }
+
+                Spacer(Modifier.width(10.dp))
+
+                Box(modifier = Modifier.weight(1f)) {
+                    if (searchQuery.isEmpty()) {
+                        Text(
+                            text = if (animatedPlaceholder.isEmpty()) "│" else "$animatedPlaceholder│",
+                            style = MaterialTheme.typography.bodyLarge.copy(color = M1caColors.TextMuted),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = M1caColors.TextPrimary),
+                        cursorBrush = SolidColor(M1caColors.SkyBlue),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(
+                            onGo = {
+                                if (searchQuery.isNotBlank()) {
+                                    val target = searchQuery
+                                    searchQuery = ""
+                                    showEnginePicker = false
+                                    onOpenUrl(target)
+                                }
+                            }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (searchQuery.isNotEmpty()) {
+                    IconsaxIcon(
+                        glyph = IconsaxGlyph.CLOSE,
+                        size = 16.dp,
+                        tint = M1caColors.TextSecondary,
+                        modifier = Modifier
+                            .padding(horizontal = 6.dp)
+                            .clickable { searchQuery = "" }
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(M1caColors.SkyBlue)
+                            .springClickable {
                                 val target = searchQuery
                                 searchQuery = ""
                                 showEnginePicker = false
                                 onOpenUrl(target)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        IconsaxIcon(IconsaxGlyph.ARROW_UP, 16.dp, M1caColors.OnWhite)
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(M1caColors.Canvas)
+                            .springClickable { onNavigate(M1caScreen.AI_THEME_STUDIO) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        IconsaxIcon(IconsaxGlyph.MAGIC_STAR, 16.dp, M1caColors.SkyBlue)
+                    }
+                }
+            }
+
+            // Inline Search Engine Switcher (opens directly below search bar when engine icon is tapped)
+            AnimatedVisibility(visible = showEnginePicker) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SearchEngine.entries.forEach { engine ->
+                            val active = engine == currentEngine
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(M1caRadius.capsule))
+                                    .background(if (active) M1caColors.SkyBlue else M1caColors.ElevatedSurface)
+                                    .border(0.75.dp, if (active) M1caColors.SkyBlue else M1caColors.GlassBorder, RoundedCornerShape(M1caRadius.capsule))
+                                    .springClickable {
+                                        cfg.searchEngine = engine
+                                        controller.bumpConfigRevision()
+                                        showEnginePicker = false
+                                    }
+                                    .padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                SearchEngineBadge(engine = engine, size = 22.dp)
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = engine.displayName,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        color = if (active) M1caColors.OnWhite else M1caColors.TextPrimary
+                                    ),
+                                    maxLines = 1
+                                )
                             }
                         }
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            if (searchQuery.isNotEmpty()) {
-                IconsaxIcon(
-                    glyph = IconsaxGlyph.CLOSE,
-                    size = 16.dp,
-                    tint = M1caColors.TextSecondary,
-                    modifier = Modifier
-                        .padding(horizontal = 6.dp)
-                        .clickable { searchQuery = "" }
-                )
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(M1caColors.SkyBlue)
-                        .springClickable {
-                            val target = searchQuery
-                            searchQuery = ""
-                            showEnginePicker = false
-                            onOpenUrl(target)
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    IconsaxIcon(IconsaxGlyph.ARROW_UP, 16.dp, Color.White)
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(M1caColors.Canvas)
-                        .springClickable { controller.isSearchOverlayOpen = true },
-                    contentAlignment = Alignment.Center
-                ) {
-                    IconsaxIcon(IconsaxGlyph.SEARCH, 16.dp, M1caColors.SkyBlue)
+                    }
                 }
             }
-        }
 
-        // Inline Instant Search Engine Switcher (toggled by clicking the engine icon in the search bar!)
-        AnimatedVisibility(visible = showEnginePicker) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Spacer(Modifier.height(10.dp))
+            // Only show user-pinned custom bookmarks if the user explicitly pinned any (otherwise 100% clean!)
+            if (pinnedBookmarks.isNotEmpty()) {
+                Spacer(Modifier.height(24.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.Top
                 ) {
-                    SearchEngine.entries.forEach { engine ->
-                        val active = engine == currentEngine
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(M1caRadius.capsule))
-                                .background(if (active) M1caColors.SkyBlue else M1caColors.ElevatedSurface)
-                                .border(0.75.dp, if (active) M1caColors.SkyBlue else M1caColors.GlassBorder, RoundedCornerShape(M1caRadius.capsule))
-                                .springClickable {
-                                    cfg.searchEngine = engine
-                                    controller.bumpConfigRevision()
-                                    showEnginePicker = false
-                                }
-                                .padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SearchEngineBadge(engine = engine, size = 22.dp)
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = engine.displayName,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    color = if (active) Color.White else M1caColors.TextPrimary
-                                ),
-                                maxLines = 1
-                            )
-                        }
+                    pinnedBookmarks.forEach { bm ->
+                        CustomIosBookmarkShortcut(bookmark = bm) { onOpenUrl(bm.url) }
                     }
                 }
             }
+
+            Spacer(Modifier.weight(1.25f))
+            Spacer(Modifier.height(M1caSpacing.FloatingNavClearance))
         }
-
-        Spacer(Modifier.height(32.dp))
-
-        // Clean Borderless iPhone-Style Shortcuts Row (Minimal Favorites + Pinned Custom Bookmarks)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            CleanIosShortcut("Google", { GoogleLogoBadge(size = 48.dp) }) { onOpenUrl("https://www.google.com") }
-            CleanIosShortcut("YouTube", { YouTubeLogoBadge(size = 48.dp) }) { onOpenUrl("https://m.youtube.com") }
-            CleanIosShortcut("GitHub", { GitHubLogoBadge(size = 48.dp) }) { onOpenUrl("https://github.com") }
-            pinnedBookmarks.forEach { bm ->
-                CustomIosBookmarkShortcut(bookmark = bm) { onOpenUrl(bm.url) }
-            }
-            CleanIosShortcut(
-                label = "Add",
-                badge = {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(13.dp))
-                            .background(M1caColors.ElevatedSurface)
-                            .border(0.75.dp, M1caColors.GlassBorder, RoundedCornerShape(13.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        IconsaxIcon(IconsaxGlyph.ADD, 20.dp, M1caColors.SkyBlue)
-                    }
-                },
-                onClick = { showAddBookmarkModal = true }
-            )
-        }
-
-        Spacer(Modifier.height(M1caSpacing.FloatingNavClearance))
-    }
-
-    if (showAddBookmarkModal) {
-        CustomBookmarkModal(
-            editing = null,
-            defaultPinned = true,
-            onDismiss = { showAddBookmarkModal = false },
-            onSave = { title, url, pinned ->
-                if (controller.saveCustomBookmark(null, title, url, pinned)) {
-                    showAddBookmarkModal = false
-                }
-            }
-        )
     }
 
     if (showCityModal) {
@@ -470,57 +471,42 @@ fun HomeScreen(
 }
 
 @Composable
-private fun CleanIosShortcut(
-    label: String,
-    badge: @Composable () -> Unit,
+private fun CustomIosBookmarkShortcut(
+    bookmark: Bookmark,
     onClick: () -> Unit
 ) {
+    val initial = bookmark.title.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "M"
     Column(
         modifier = Modifier
             .width(60.dp)
             .springClickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        badge()
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(M1caColors.ElevatedSurface)
+                .border(0.75.dp, M1caColors.GlassBorder, RoundedCornerShape(13.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = initial,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    color = M1caColors.SkyBlue,
+                    fontWeight = FontWeight.Bold
+                )
+            )
+        }
         Spacer(Modifier.height(6.dp))
         Text(
-            text = label,
+            text = bookmark.title,
             style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextSecondary),
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis
         )
     }
-}
-
-@Composable
-private fun CustomIosBookmarkShortcut(
-    bookmark: Bookmark,
-    onClick: () -> Unit
-) {
-    val initial = bookmark.title.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "M"
-    CleanIosShortcut(
-        label = bookmark.title,
-        badge = {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(M1caColors.ElevatedSurface)
-                    .border(0.75.dp, M1caColors.GlassBorder, RoundedCornerShape(13.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = initial,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        color = M1caColors.SkyBlue,
-                        fontWeight = FontWeight.Bold
-                    )
-                )
-            }
-        },
-        onClick = onClick
-    )
 }
 
 /**

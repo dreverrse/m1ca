@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Pure solid black stepped-M m1ca emblem centered cleanly inside the 66dp adaptive safe zone -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M24,69.5 Q24,72 26.5,72 L34.5,72 Q40,72 40,66.5 L40,56.5 Q40,54.8 41.3,56.2 L51.4,70.5 Q52.4,72 54.2,72 L59.5,72 Q62,72 62,69.5 L62,56.5 Q62,54.8 63.3,56.2 L73.4,70.5 Q74.4,72 76.2,72 L81.5,72 Q84,72 84,69.5 L84,62 Q84,60.3 83,59 L68.8,37.8 Q67.8,36 65.8,36 L59.5,36 Q57,36 57,38.5 L57,51.2 Q57,52.8 55.7,51.4 L45.6,37.5 Q44.6,36 42.8,36 L36.5,36 Q34,36 34,38.5 L34,48 Q34,50.5 31.5,50.5 L26.5,50.5 Q24,50.5 24,53 Z" />
+</vector>

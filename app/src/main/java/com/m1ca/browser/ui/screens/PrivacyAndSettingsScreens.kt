@@ -1,8 +1,12 @@
 package com.m1ca.browser.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,27 +36,31 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.m1ca.browser.ai.AiProvider
 import com.m1ca.browser.browser.M1caBrowserController
 import com.m1ca.browser.data.LiveFeedsEngine
-import com.m1ca.browser.data.VibeMode
 import com.m1ca.browser.design.IconsaxGlyph
 import com.m1ca.browser.design.IconsaxIcon
 import com.m1ca.browser.design.JetBrainsMonoFamily
 import com.m1ca.browser.design.M1caColors
-import com.m1ca.browser.design.M1caLogoBadge
 import com.m1ca.browser.design.M1caRadius
 import com.m1ca.browser.design.M1caSpacing
 import com.m1ca.browser.nativecore.M1caRustCore
+import com.m1ca.browser.privacy.AdBlockEngine
+import com.m1ca.browser.privacy.RequestGate
 import com.m1ca.browser.privacy.SearchEngine
 import com.m1ca.browser.ui.components.GlassButton
 import com.m1ca.browser.ui.components.GlassButtonVariant
+import com.m1ca.browser.ui.components.GlassCapsule
 import com.m1ca.browser.ui.components.GlassCard
 import com.m1ca.browser.ui.components.GlassModal
 import com.m1ca.browser.ui.components.GlassToggle
 import com.m1ca.browser.ui.components.PrivacyStatusCard
 import com.m1ca.browser.ui.navigation.M1caScreen
+import java.util.Locale
 
 @Composable
 fun PrivacyDashboardScreen(
@@ -59,6 +68,7 @@ fun PrivacyDashboardScreen(
     onNavigate: (M1caScreen) -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val rev = controller.configRevision
     val cfg = controller.config
     var adBlock by remember(rev) { mutableStateOf(cfg.adBlockEnabled) }
@@ -66,6 +76,9 @@ fun PrivacyDashboardScreen(
     var antiFp by remember(rev) { mutableStateOf(cfg.antiFingerprint) }
     var antiShot by remember(rev) { mutableStateOf(cfg.antiScreenshot) }
     var wipeOnBg by remember(rev) { mutableStateOf(cfg.autoWipeOnBackground) }
+    var strictChecksum by remember(rev) { mutableStateOf(cfg.requireDownloadChecksum) }
+    var idleMinutes by remember(rev) { mutableIntStateOf(cfg.idleWipeMinutes) }
+    var showAuditModal by remember { mutableStateOf(false) }
     var confirmBurn by remember { mutableStateOf(false) }
 
     Column(
@@ -105,9 +118,40 @@ fun PrivacyDashboardScreen(
             GlassToggle(antiFp, { antiFp = it; cfg.antiFingerprint = it; controller.applyPrivacySettings(true) }, title = "Anti-Fingerprinting & Anti-WebRTC", subtitle = "Reduced UA, Canvas/WebGL noise & IP shield")
             GlassToggle(antiShot, { antiShot = it; cfg.antiScreenshot = it; controller.applyPrivacySettings() }, title = "Anti-Screenshot (FLAG_SECURE)", subtitle = "Hide app preview in Android Recents")
             GlassToggle(wipeOnBg, { wipeOnBg = it; cfg.autoWipeOnBackground = it; controller.bumpConfigRevision() }, title = "Auto-Wipe on Background", subtitle = "Shred session whenever you switch apps")
+            GlassToggle(strictChecksum, { strictChecksum = it; cfg.requireDownloadChecksum = it; controller.bumpConfigRevision() }, title = "Require Download Checksum", subtitle = "Only keep downloads with verified SHA-256")
         }
 
         Spacer(Modifier.height(12.dp))
+        GlassCard {
+            Text("IDLE SANDBOX WIPE", style = MaterialTheme.typography.labelSmall)
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(0 to "Off", 5 to "5m", 15 to "15m", 30 to "30m", 60 to "60m").forEach { (mins, label) ->
+                    val active = idleMinutes == mins
+                    GlassCapsule(
+                        selected = active,
+                        onClick = {
+                            idleMinutes = mins
+                            cfg.idleWipeMinutes = mins
+                            controller.armIdleWipe()
+                            controller.bumpConfigRevision()
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(label, style = MaterialTheme.typography.labelSmall.copy(color = if (active) M1caColors.OnWhite else M1caColors.TextPrimary))
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        NavLinkCard("Session Audit Log", controller.sessionAuditSummary().ifBlank { "No decisions recorded yet" }, IconsaxGlyph.DOCUMENT_TEXT) {
+            showAuditModal = true
+        }
+        Spacer(Modifier.height(8.dp))
         NavLinkCard("AdBlock Settings", "Persisted custom block/allow domains + cosmetic filter", IconsaxGlyph.SHIELD_TICK) {
             onNavigate(M1caScreen.ADBLOCK_SETTINGS)
         }
@@ -129,6 +173,22 @@ fun PrivacyDashboardScreen(
             variant = GlassButtonVariant.Danger,
             modifier = Modifier.fillMaxWidth()
         )
+    }
+
+    if (showAuditModal) {
+        val auditText = remember { controller.sessionAuditExport() }
+        GlassModal("Session Audit Log", { showAuditModal = false }, subtitle = "RAM-only record of every RequestGate decision.") {
+            Text(
+                text = auditText.take(2400),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.TextPrimary)
+            )
+            Spacer(Modifier.height(12.dp))
+            GlassButton("Copy Full Log", {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("m1ca audit", auditText))
+                showAuditModal = false
+            }, Modifier.fillMaxWidth(), glyph = IconsaxGlyph.COPY, variant = GlassButtonVariant.PrimaryWhite)
+        }
     }
 
     if (confirmBurn) {
@@ -298,7 +358,8 @@ private fun LockedRow(label: String, state: String) {
 }
 
 /**
- * Clean Settings Screen — 100% free & open, zero m1ca MAX / paywall bloat!
+ * Clean Solid iPhone Settings Screen — ZERO version clutter, ZERO Replay Onboarding,
+ * with AI Theme Studio & Multi-Provider AI (OpenAI / Claude / Gemini / OpenRouter / Groq / DeepSeek / Hermes).
  */
 @Composable
 fun SettingsScreen(
@@ -307,6 +368,7 @@ fun SettingsScreen(
 ) {
     val rev = controller.configRevision
     val cfg = controller.config
+    val activeProvider = remember(rev) { AiProvider.fromName(cfg.aiProvider) }
     var showEngineModal by remember { mutableStateOf(false) }
     var showThreadsModal by remember { mutableStateOf(false) }
     var showCityModal by remember { mutableStateOf(false) }
@@ -323,19 +385,20 @@ fun SettingsScreen(
             .padding(bottom = M1caSpacing.FloatingNavClearance)
     ) {
         Spacer(Modifier.height(18.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            M1caLogoBadge(size = 40.dp)
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text("Settings", style = MaterialTheme.typography.headlineMedium)
-                Text("m1ca v1.0.0 • ${M1caRustCore.engineLabel}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.SkyBlue))
-            }
-        }
+        Text("Settings", style = MaterialTheme.typography.displaySmall)
 
         Spacer(Modifier.height(18.dp))
-        Text("APPEARANCE & BROWSING", style = MaterialTheme.typography.labelSmall)
+        Text("APPEARANCE & AI THEMES", style = MaterialTheme.typography.labelSmall)
         Spacer(Modifier.height(8.dp))
         GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
+            IosGroupRow(
+                "AI Theme Studio",
+                controller.activeAiTheme?.let { "Active: ${it.name}" } ?: "Generate custom browser theme with prompt",
+                IconsaxGlyph.MAGIC_PEN
+            ) {
+                onNavigate(M1caScreen.AI_THEME_STUDIO)
+            }
+            IosDivider()
             GlassToggle(
                 checked = controller.isDarkMode,
                 onCheckedChange = { controller.updateDarkMode(it) },
@@ -348,7 +411,9 @@ fun SettingsScreen(
             GlassToggle(bionicDefault, { bionicDefault = it; cfg.bionicReadingEnabled = it; controller.bumpConfigRevision() }, title = "Bionic Reading", subtitle = "Bold word anchors in Reader Mode")
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(16.dp))
+        Text("BROWSING & DOWNLOADS", style = MaterialTheme.typography.labelSmall)
+        Spacer(Modifier.height(8.dp))
         GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp)) {
             IosGroupRow("Search Engine", remember(rev) { cfg.searchEngine.displayName }, IconsaxGlyph.SEARCH) {
                 showEngineModal = true
@@ -363,11 +428,26 @@ fun SettingsScreen(
             }
         }
 
-        Spacer(Modifier.height(18.dp))
-        Text("PRIVACY & ENGINE", style = MaterialTheme.typography.labelSmall)
+        Spacer(Modifier.height(16.dp))
+        Text("AI & BACKEND", style = MaterialTheme.typography.labelSmall)
         Spacer(Modifier.height(8.dp))
         GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp)) {
-            IosGroupRow("Privacy Dashboard", "${controller.sessionAdsBlocked} blocked • Ephemeral", IconsaxGlyph.SHIELD_TICK) {
+            IosGroupRow(
+                "AI Provider & Hermes Backend",
+                if (activeProvider != AiProvider.ON_DEVICE && remember(rev) { cfg.aiApiKey.isNotBlank() }) {
+                    "${activeProvider.displayName} • ${cfg.aiModelName}"
+                } else {
+                    "On-Device (Connect OpenAI, Claude, Gemini, Hermes)"
+                },
+                IconsaxGlyph.MAGIC_STAR
+            ) { showAiModal = true }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Text("PRIVACY & SHIELD", style = MaterialTheme.typography.labelSmall)
+        Spacer(Modifier.height(8.dp))
+        GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp)) {
+            IosGroupRow("Privacy Dashboard", "${controller.sessionAdsBlocked} blocked • Audit & Sandbox", IconsaxGlyph.SHIELD_TICK) {
                 onNavigate(M1caScreen.PRIVACY_DASHBOARD)
             }
             IosDivider()
@@ -377,21 +457,6 @@ fun SettingsScreen(
             IosDivider()
             IosGroupRow("Website Permissions", "JS, Cookies, Pop-ups & Desktop", IconsaxGlyph.LOCK) {
                 onNavigate(M1caScreen.WEBSITE_PERMISSIONS)
-            }
-        }
-
-        Spacer(Modifier.height(18.dp))
-        Text("AI & GENERAL", style = MaterialTheme.typography.labelSmall)
-        Spacer(Modifier.height(8.dp))
-        GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp)) {
-            IosGroupRow(
-                "AI Engine (Optional BYOK)",
-                if (remember(rev) { cfg.aiEndpointUrl.isNotBlank() && cfg.aiApiKey.isNotBlank() }) cfg.aiModelName else "On-Device Rust AI",
-                IconsaxGlyph.MAGIC_STAR
-            ) { showAiModal = true }
-            IosDivider()
-            IosGroupRow("Replay Onboarding", "View m1ca introduction", IconsaxGlyph.EXPLORE) {
-                onNavigate(M1caScreen.WELCOME)
             }
         }
 
@@ -478,23 +543,88 @@ fun SettingsScreen(
     }
 
     if (showAiModal) {
-        var endpoint by remember { mutableStateOf(cfg.aiEndpointUrl) }
+        var selectedProvider by remember { mutableStateOf(AiProvider.fromName(cfg.aiProvider)) }
+        var endpoint by remember { mutableStateOf(cfg.aiEndpointUrl.ifBlank { selectedProvider.defaultEndpoint }) }
         var key by remember { mutableStateOf(cfg.aiApiKey) }
-        var model by remember { mutableStateOf(cfg.aiModelName) }
+        var model by remember { mutableStateOf(cfg.aiModelName.ifBlank { selectedProvider.defaultModel }) }
 
-        GlassModal("AI Engine (BYOK Optional)", { showAiModal = false }, subtitle = "Leave blank to stay 100% on-device with Rust.") {
-            ModalInputField("Endpoint URL", endpoint, { endpoint = it }, "https://api.openai.com/v1/chat/completions")
-            Spacer(Modifier.height(10.dp))
-            ModalInputField("API Key", key, { key = it }, "sk-…")
-            Spacer(Modifier.height(10.dp))
-            ModalInputField("Model", model, { model = it }, "gpt-4o-mini")
+        val host = AdBlockEngine.extractHost(endpoint.lowercase(Locale.ROOT)).orEmpty()
+        val isCustomHost = selectedProvider != AiProvider.ON_DEVICE && host.isNotEmpty() && !RequestGate.isByokHostAllowed(host)
+
+        GlassModal(
+            title = "AI & Backend",
+            onDismiss = { showAiModal = false },
+            subtitle = "Connect OpenAI, Claude, Gemini, OpenRouter, Groq, DeepSeek, or Hermes Agent."
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AiProvider.entries.forEach { p ->
+                    val active = selectedProvider == p
+                    GlassCapsule(
+                        selected = active,
+                        onClick = {
+                            selectedProvider = p
+                            if (p != AiProvider.ON_DEVICE) {
+                                endpoint = p.defaultEndpoint
+                                model = p.defaultModel
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            p.displayName,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = if (active) M1caColors.OnWhite else M1caColors.TextPrimary
+                            )
+                        )
+                    }
+                }
+            }
+
+            if (selectedProvider != AiProvider.ON_DEVICE) {
+                Spacer(Modifier.height(12.dp))
+                ModalInputField("API Key / Token", key, { key = it }, "sk-… / AIza… / Bearer token")
+                Spacer(Modifier.height(10.dp))
+                ModalInputField("Model", model, { model = it }, selectedProvider.defaultModel)
+                Spacer(Modifier.height(10.dp))
+                ModalInputField("HTTPS Endpoint URL", endpoint, { endpoint = it }, selectedProvider.defaultEndpoint)
+                if (isCustomHost) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Custom HTTPS host ($host) will be approved for this session via RequestGate when saved.",
+                        style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Amber)
+                    )
+                }
+            } else {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Runs 100% locally on-device with zero external API calls. Both AI Chat and AI Theme Studio work offline!",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GlassButton("On-Device", {
-                    cfg.aiEndpointUrl = ""; cfg.aiApiKey = ""; controller.bumpConfigRevision(); showAiModal = false
-                }, Modifier.weight(1f), variant = GlassButtonVariant.SecondaryGlass)
+                GlassButton("Cancel", { showAiModal = false }, Modifier.weight(1f), variant = GlassButtonVariant.SecondaryGlass)
                 GlassButton("Save", {
-                    cfg.aiEndpointUrl = endpoint; cfg.aiApiKey = key; cfg.aiModelName = model; controller.bumpConfigRevision(); showAiModal = false
+                    cfg.aiProvider = selectedProvider.name
+                    if (selectedProvider == AiProvider.ON_DEVICE) {
+                        cfg.aiEndpointUrl = ""
+                        cfg.aiApiKey = ""
+                    } else {
+                        cfg.aiEndpointUrl = endpoint.trim()
+                        cfg.aiApiKey = key.trim()
+                        cfg.aiModelName = model.trim().ifEmpty { selectedProvider.defaultModel }
+                        if (isCustomHost && host.isNotEmpty()) {
+                            cfg.sessionConfirmedByokHosts.add(host)
+                        }
+                    }
+                    controller.bumpConfigRevision()
+                    showAiModal = false
                 }, Modifier.weight(1f), variant = GlassButtonVariant.PrimaryWhite)
             }
         }

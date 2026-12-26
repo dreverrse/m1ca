@@ -22,6 +22,7 @@ enum class M1caScreen(
 
     // Dedicated AI & X-Ray Workspace
     AI_CHAT(M1caNavTab.AGENT, true),
+    AI_THEME_STUDIO(M1caNavTab.AGENT, true),
     AGENT_MODE(M1caNavTab.AGENT, true),
     RESEARCH_MODE(M1caNavTab.AGENT, true),
     PAGE_SUMMARY(M1caNavTab.AGENT, true),

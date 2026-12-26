@@ -1,5 +1,7 @@
 package com.m1ca.browser
 
+import com.m1ca.browser.ai.AiThemeEngine
+import com.m1ca.browser.ai.AiThemeStore
 import com.m1ca.browser.ai.M1caAiEngine
 import com.m1ca.browser.data.BookmarkStore
 import com.m1ca.browser.data.DownloadRecord
@@ -100,5 +102,23 @@ class M1caCoreTests {
         }
         assertEquals("1.0 MB", TurboDownloadManager.formatBytes(1024L * 1024L))
         assertEquals("2.0 MB/s", TurboDownloadManager.formatSpeed(2L * 1024L * 1024L))
+
+        // Verify AI Theme Studio JSON parsing, local fallback, and persistence
+        val aiJson = """```json
+            {"name":"Tokyo Matcha","isDark":false,"canvas":"#F4F6F0","surface":"#FFFFFF","surfaceSecondary":"#E8EDE2","accent":"#4F772D","textPrimary":"#1A2416","textSecondary":"#5C6B54","dockSurface":"#FFFFFF","cornerRadiusDp":20,"fontStyle":"serif"}
+            ```"""
+        val parsedTheme = AiThemeEngine.parseAiThemeJson(aiJson, "matcha")
+        assertTrue(parsedTheme != null)
+        assertEquals("Tokyo Matcha", parsedTheme!!.name)
+        assertEquals("#4F772D", parsedTheme.accentHex)
+        assertEquals("serif", parsedTheme.fontStyle)
+        assertEquals(20, parsedTheme.cornerRadiusDp)
+
+        val localTheme = AiThemeEngine.generateLocalThemeFromPrompt("OLED dark lavender")
+        assertTrue(localTheme.isDark)
+        val themeStore = AiThemeStore(File(tempFolder.root, "themes.json"))
+        themeStore.saveTheme(parsedTheme)
+        themeStore.saveTheme(localTheme)
+        assertEquals(2, AiThemeStore(File(tempFolder.root, "themes.json")).getAll().size)
     }
 }

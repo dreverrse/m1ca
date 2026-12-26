@@ -81,7 +81,7 @@ fun GlassCard(
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
     useBackdropBlur: Boolean = false,
-    cornerRadius: Dp = M1caRadius.md,
+    cornerRadius: Dp = M1caColors.customCornerRadiusDp.dp,
     contentPadding: PaddingValues = PaddingValues(M1caSpacing.lg),
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
