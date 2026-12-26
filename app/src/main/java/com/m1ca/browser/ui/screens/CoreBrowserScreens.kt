@@ -50,9 +50,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -110,17 +112,24 @@ private val AI_PLACEHOLDER_PROMPTS = listOf(
 fun HomeScreen(
     controller: M1caBrowserController,
     onNavigate: (M1caScreen) -> Unit,
-    onOpenUrl: (String) -> Unit
+    onOpenUrl: (String) -> Unit,
+    onSearchActiveChanged: (Boolean) -> Unit = {}
 ) {
     val rev = controller.configRevision
     val cfg = controller.config
     val weather = controller.weather
     val currentEngine = remember(rev) { cfg.searchEngine }
+    val focusManager = LocalFocusManager.current
 
     var searchQuery by remember { mutableStateOf("") }
+    var isSearchFocused by remember { mutableStateOf(false) }
     var showEnginePicker by remember { mutableStateOf(false) }
     var showCityModal by remember { mutableStateOf(false) }
     var showBurnModal by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isSearchFocused, searchQuery) {
+        onSearchActiveChanged(isSearchFocused || searchQuery.isNotEmpty())
+    }
 
     // Smooth random AI typewriter placeholder animation (pauses automatically while user types)
     var animatedPlaceholder by remember { mutableStateOf("") }
@@ -149,6 +158,13 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(M1caColors.Canvas)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {
+                focusManager.clearFocus()
+                showEnginePicker = false
+            }
     ) {
         val viewportHeight = maxHeight
         Column(
@@ -301,11 +317,14 @@ fun HomeScreen(
                                     val target = searchQuery
                                     searchQuery = ""
                                     showEnginePicker = false
+                                    focusManager.clearFocus()
                                     onOpenUrl(target)
                                 }
                             }
                         ),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { isSearchFocused = it.isFocused }
                     )
                 }
 
@@ -316,7 +335,10 @@ fun HomeScreen(
                         tint = M1caColors.TextSecondary,
                         modifier = Modifier
                             .padding(horizontal = 6.dp)
-                            .clickable { searchQuery = "" }
+                            .clickable {
+                                searchQuery = ""
+                                focusManager.clearFocus()
+                            }
                     )
                     Box(
                         modifier = Modifier
@@ -327,6 +349,7 @@ fun HomeScreen(
                                 val target = searchQuery
                                 searchQuery = ""
                                 showEnginePicker = false
+                                focusManager.clearFocus()
                                 onOpenUrl(target)
                             },
                         contentAlignment = Alignment.Center

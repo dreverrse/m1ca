@@ -20,9 +20,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -38,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -89,6 +92,9 @@ fun M1caApp(
 ) {
     M1caTheme(darkTheme = controller.isDarkMode) {
         val context = LocalContext.current
+        val density = LocalDensity.current
+        val isKeyboardOpen = WindowInsets.ime.getBottom(density) > 0
+        var isHomeSearching by remember { mutableStateOf(false) }
 
         var currentScreen by remember {
             mutableStateOf(
@@ -212,7 +218,18 @@ fun M1caApp(
                         onLaunch = { navigateTo(M1caScreen.HOME, clearStack = true) },
                         onBack = { goBackOrExit() }
                     )
-                    M1caScreen.HOME -> HomeScreen(controller, ::navigateTo, ::openUrl)
+                    M1caScreen.HOME -> HomeScreen(
+                        controller = controller,
+                        onNavigate = { target ->
+                            isHomeSearching = false
+                            navigateTo(target)
+                        },
+                        onOpenUrl = { url ->
+                            isHomeSearching = false
+                            openUrl(url)
+                        },
+                        onSearchActiveChanged = { active -> isHomeSearching = active }
+                    )
                     M1caScreen.BROWSER_VIEW -> BrowserViewScreen(controller, ::navigateTo, ::openUrl)
                     M1caScreen.SPLIT_VIEW -> SplitViewScreen(controller) { goBackOrExit() }
                     M1caScreen.TAB_MANAGER -> TabManagerScreen(controller, { navigateTo(M1caScreen.BROWSER_VIEW) }, ::navigateTo)
@@ -240,9 +257,11 @@ fun M1caApp(
                 }
             }
 
-            // Zero-Glitch Adaptive iPhone Frosted Glass Floating Navigation Dock
+            // Clean Solid iPhone Floating Navigation Dock — auto-hides while searching or typing!
             val showNav = currentScreen.showFloatingNav &&
                 !controller.isSearchOverlayOpen &&
+                !isKeyboardOpen &&
+                !(currentScreen == M1caScreen.HOME && isHomeSearching) &&
                 !(currentScreen == M1caScreen.BROWSER_VIEW && controller.immersiveMode)
             AnimatedVisibility(
                 visible = showNav,
