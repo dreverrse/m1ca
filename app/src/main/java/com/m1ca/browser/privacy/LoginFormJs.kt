@@ -11,14 +11,14 @@ package com.m1ca.browser.privacy
  */
 object LoginFormJs {
 
-    const val DETECT_JS: String = """
+    val DETECT_JS: String = """
         (function(){
           var pw = document.querySelector('input[type=password]');
           return JSON.stringify({hasPassword: !!pw});
         })();
     """.trimIndent()
 
-    const val CAPTURE_SUBMIT_JS: String = """
+    val CAPTURE_SUBMIT_JS: String = """
         (function(){
           if (window.__m1caLoginCaptureHook) return;
           window.__m1caLoginCaptureHook = true;

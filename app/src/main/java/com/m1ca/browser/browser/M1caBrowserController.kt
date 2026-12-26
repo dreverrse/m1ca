@@ -431,7 +431,7 @@ class M1caBrowserController(
         // Keep default WebView compositor (avoid forcing LAYER_TYPE_HARDWARE which causes black screens on Mali/Unisoc GPUs)
         webView.setBackgroundColor(0xFFFFFFFF.toInt())
         webView.setOnLongClickListener {
-            val hit = hitTestResult
+            val hit = webView.hitTestResult
             val extra = hit.extra
             if (!extra.isNullOrBlank() && (extra.startsWith("http://", true) || extra.startsWith("https://", true))) {
                 val isImg = hit.type == WebView.HitTestResult.IMAGE_TYPE ||
