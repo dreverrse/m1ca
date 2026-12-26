@@ -1,9 +1,17 @@
 package com.m1ca.browser.design
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -72,6 +80,38 @@ fun IconsaxIcon(
     tint: Color = M1caColors.TextPrimary,
     modifier: Modifier = Modifier
 ) {
+    if (glyph == IconsaxGlyph.REFRESH) {
+        // Crisp iOS-style vector Reload icon (always sharp & visible at every size/DPI)
+        Canvas(modifier = modifier.size(size)) {
+            val w = this.size.width
+            val h = this.size.height
+            val strokeWidth = (w * 0.115f).coerceAtLeast(1.8f)
+            val pad = strokeWidth * 1.15f
+            drawArc(
+                color = tint,
+                startAngle = -50f,
+                sweepAngle = 295f,
+                useCenter = false,
+                topLeft = Offset(pad, pad),
+                size = Size(w - pad * 2f, h - pad * 2f),
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+            )
+            // Arrowhead at top-right of the arc
+            val tipX = w * 0.80f
+            val tipY = h * 0.25f
+            val arrow = Path().apply {
+                moveTo(tipX - w * 0.20f, tipY + h * 0.02f)
+                lineTo(tipX + w * 0.03f, tipY + h * 0.04f)
+                lineTo(tipX + w * 0.01f, tipY - h * 0.18f)
+            }
+            drawPath(
+                path = arrow,
+                color = tint,
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
+        return
+    }
     Text(
         text = glyph.toString(),
         style = TextStyle(

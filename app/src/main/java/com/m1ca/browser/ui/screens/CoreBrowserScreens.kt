@@ -817,6 +817,7 @@ fun BrowserViewScreen(
                     zapModeActive = controller.zapModeActive,
                     onBack = { controller.goBack() },
                     onAddressClick = { controller.isSearchOverlayOpen = true },
+                    onReload = { controller.reloadActiveTab() },
                     onShieldClick = {
                         controller.refreshPageSnapshot()
                         onNavigate(M1caScreen.PAGE_XRAY)

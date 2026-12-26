@@ -635,6 +635,7 @@ fun BrowserToolbar(
     zapModeActive: Boolean,
     onBack: () -> Unit,
     onAddressClick: () -> Unit,
+    onReload: () -> Unit = {},
     onShieldClick: () -> Unit,
     onZapToggle: () -> Unit,
     onTabsClick: () -> Unit,
@@ -702,14 +703,31 @@ fun BrowserToolbar(
                 )
                 Spacer(Modifier.width(5.dp))
                 Text(
-                    text = displayUrl.ifBlank { "Search Google or URL" },
+                    text = displayUrl.ifBlank { "Search or URL" },
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = JetBrainsMonoFamily,
                         color = M1caColors.TextPrimary
                     ),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                if (displayUrl.isNotBlank()) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .springClickable(onClick = onReload),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        IconsaxIcon(
+                            glyph = IconsaxGlyph.REFRESH,
+                            size = 14.dp,
+                            tint = M1caColors.TextSecondary
+                        )
+                    }
+                }
             }
 
             Box(
