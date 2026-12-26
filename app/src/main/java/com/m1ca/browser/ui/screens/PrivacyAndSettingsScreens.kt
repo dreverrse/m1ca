@@ -306,6 +306,30 @@ fun AdBlockSettingsScreen(
 
         Spacer(Modifier.height(14.dp))
         GlassCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconsaxIcon(IconsaxGlyph.SHIELD_TICK, 17.dp, M1caColors.Emerald)
+                Spacer(Modifier.width(8.dp))
+                Text("Streaming Ad Shield", style = MaterialTheme.typography.titleMedium)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Active automatically on video sites with zero extra setup:",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "• YouTube: strips adPlacements & playerAds from player responses, auto-clicks skip, and fast-forwards residual ad breaks.",
+                style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary)
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "• Vidio, Vimeo, Dailymotion, Rumble & HLS players: filters ad segments in .m3u8 manifests and clicks skip controls.",
+                style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary)
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+        GlassCard {
             Text("Persisted Custom Domain Rules", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text("Saved locally to device storage so rules persist across restarts.", style = MaterialTheme.typography.bodyMedium)

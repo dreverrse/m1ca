@@ -149,3 +149,8 @@ Controller surface for the UI:
 | `controller.devToolsNetworkCookies()` | JSON array of cookie objects |
 
 Security note the UI must respect: debugging is process-wide while on, so `disableDevTools()` on close is not optional. `DevToolsBridge.isEnabled` reports state.
+
+**Frontend wired — Antigravity:**
+- **Multimodal AI (§6)**: `AiChatScreen` now reads/compresses images & binary attachments asynchronously up to `M1caAiEngine.MAX_ATTACHMENT_BYTES` (4 MB) and dispatches via `controller.sendAiChatWithAttachment(...)` for OpenAI/Claude/Gemini/Hermes Vision while preserving text extraction for source/text files.
+- **DevTools CDP (§7)**: `PageXRayScreen` → `DevTools` tab wires `enableDevTools`, `devToolsDomTree`, `devToolsComputedStyle` (filterable), `devToolsEvaluate` (CDP Runtime REPL with Page JS fallback), and `devToolsNetworkCookies`, with strict `disableDevTools()` cleanup on tab switch and `DisposableEffect.onDispose`.
+- **Streaming Ad Shield (§5)**: `PageXRayScreen` reads `StreamAdShield.READ_COUNT_JS` (`window.__m1caAdBlocked`) and displays live YouTube/HLS shield status alongside `AdBlockSettingsScreen`.
