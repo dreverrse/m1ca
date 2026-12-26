@@ -5,10 +5,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.view.ViewGroup
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,10 +21,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,6 +56,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -815,15 +818,123 @@ fun BrowserViewScreen(
 ) {
     val tab = controller.activeTab
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val isKeyboardOpen = WindowInsets.ime.getBottom(density) > 0
     var showToolsSheet by remember { mutableStateOf(false) }
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(M1caColors.Canvas)
     ) {
-        // Full-bleed webpage canvas so the floating frosted glass search bar glides cleanly over it!
-        Box(modifier = Modifier.fillMaxSize()) {
+        // Non-overlapping solid pill top toolbar — never covers Google search input or website headers,
+        // and smoothly auto-hides while typing inside a webpage!
+        AnimatedVisibility(
+            visible = !controller.immersiveMode && !(isKeyboardOpen && !controller.isFindBarVisible),
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            BrowserToolbar(
+                displayUrl = if (tab == null || tab.isHome) "" else (tab.currentHost ?: tab.url),
+                isHttps = tab?.isHttps ?: true,
+                blockedCount = tab?.blockedCount ?: 0,
+                tabCount = controller.tabs.size,
+                canGoBack = tab?.canGoBack ?: false,
+                zapModeActive = controller.zapModeActive,
+                onBack = { controller.goBack() },
+                onHome = { onNavigate(M1caScreen.HOME) },
+                onAddressClick = { controller.isSearchOverlayOpen = true },
+                onReload = { controller.reloadActiveTab() },
+                onShieldClick = {
+                    controller.refreshPageSnapshot()
+                    onNavigate(M1caScreen.PAGE_XRAY)
+                },
+                onZapToggle = { controller.toggleZapMode() },
+                onTabsClick = { onNavigate(M1caScreen.TAB_MANAGER) },
+                onMoreClick = { showToolsSheet = true }
+            )
+        }
+
+        if (controller.zapModeActive) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .clip(RoundedCornerShape(M1caRadius.capsule))
+                    .background(M1caColors.ElevatedSurface)
+                    .border(0.75.dp, M1caColors.SkyBlueBorder, RoundedCornerShape(M1caRadius.capsule))
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Element Zapper active — tap any ad or modal on page",
+                    style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlueSoft),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Done",
+                    style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlue, fontWeight = FontWeight.Bold),
+                    modifier = Modifier.clickable { controller.disableZapMode() }
+                )
+            }
+        }
+
+        if (tab != null && tab.progress in 1..99 && !tab.isHome) {
+            LinearProgressIndicator(
+                progress = { tab.progress / 100f },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .height(2.5.dp)
+                    .clip(RoundedCornerShape(999.dp)),
+                color = M1caColors.SkyBlue,
+                trackColor = M1caColors.CanvasDeep.copy(alpha = 0.5f)
+            )
+        }
+
+        if (controller.isFindBarVisible) {
+            SmokedGlassBox(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(M1caRadius.capsule),
+                surfaceColor = M1caColors.SmokeGlassStrong,
+                borderColor = M1caColors.GlassBorderStrong
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (controller.findQuery.isEmpty()) Text("Find in page…", style = MaterialTheme.typography.bodyMedium)
+                        BasicTextField(
+                            value = controller.findQuery,
+                            onValueChange = { controller.updateFindQuery(it) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = M1caColors.TextPrimary),
+                            cursorBrush = SolidColor(M1caColors.SkyBlue),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Text("${controller.findActiveIndex}/${controller.findTotalMatches}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily))
+                    Spacer(Modifier.width(8.dp))
+                    IconsaxIcon(IconsaxGlyph.ARROW_LEFT, 16.dp, modifier = Modifier.clickable { controller.findNext(false) })
+                    Spacer(Modifier.width(8.dp))
+                    IconsaxIcon(IconsaxGlyph.ARROW_RIGHT, 16.dp, modifier = Modifier.clickable { controller.findNext(true) })
+                    Spacer(Modifier.width(8.dp))
+                    IconsaxIcon(IconsaxGlyph.CLOSE, 16.dp, M1caColors.TextSecondary, Modifier.clickable { controller.closeFindInPage() })
+                }
+            }
+        }
+
+        // Webpage viewport sits strictly below the top bar so top inputs (like Google Search) are NEVER occluded!
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
             if (tab == null || tab.isHome) {
                 Column(
                     modifier = Modifier.fillMaxSize().padding(horizontal = M1caSpacing.xl),
@@ -861,149 +972,42 @@ fun BrowserViewScreen(
                     modifier = Modifier.fillMaxSize()
                 )
             }
-        }
-
-        // Floating Frosted Glassmorphism Top Bar Stack (0% glitch on Mali/WebView!)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-        ) {
-            AnimatedVisibility(
-                visible = !controller.immersiveMode,
-                enter = fadeIn() + slideInVertically { -it },
-                exit = fadeOut() + slideOutVertically { -it }
-            ) {
-                BrowserToolbar(
-                    displayUrl = if (tab == null || tab.isHome) "" else (tab.currentHost ?: tab.url),
-                    isHttps = tab?.isHttps ?: true,
-                    blockedCount = tab?.blockedCount ?: 0,
-                    tabCount = controller.tabs.size,
-                    canGoBack = tab?.canGoBack ?: false,
-                    zapModeActive = controller.zapModeActive,
-                    onBack = { controller.goBack() },
-                    onHome = { onNavigate(M1caScreen.HOME) },
-                    onAddressClick = { controller.isSearchOverlayOpen = true },
-                    onReload = { controller.reloadActiveTab() },
-                    onShieldClick = {
-                        controller.refreshPageSnapshot()
-                        onNavigate(M1caScreen.PAGE_XRAY)
-                    },
-                    onZapToggle = { controller.toggleZapMode() },
-                    onTabsClick = { onNavigate(M1caScreen.TAB_MANAGER) },
-                    onMoreClick = { showToolsSheet = true }
-                )
-            }
-
-            if (controller.zapModeActive) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 2.dp)
-                        .clip(RoundedCornerShape(M1caRadius.capsule))
-                        .background(M1caColors.ElevatedSurface)
-                        .border(0.75.dp, M1caColors.SkyBlueBorder, RoundedCornerShape(M1caRadius.capsule))
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "Element Zapper active — tap any ad or modal on page",
-                        style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlueSoft),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "Done",
-                        style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlue, fontWeight = FontWeight.Bold),
-                        modifier = Modifier.clickable { controller.disableZapMode() }
-                    )
-                }
-            }
-
-            if (tab != null && tab.progress in 1..99 && !tab.isHome) {
-                LinearProgressIndicator(
-                    progress = { tab.progress / 100f },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .height(2.5.dp)
-                        .clip(RoundedCornerShape(999.dp)),
-                    color = M1caColors.SkyBlue,
-                    trackColor = M1caColors.CanvasDeep.copy(alpha = 0.5f)
-                )
-            }
-
-            if (controller.isFindBarVisible) {
-                SmokedGlassBox(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(M1caRadius.capsule),
-                    surfaceColor = M1caColors.SmokeGlassStrong,
-                    borderColor = M1caColors.GlassBorderStrong
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            if (controller.findQuery.isEmpty()) Text("Find in page…", style = MaterialTheme.typography.bodyMedium)
-                            BasicTextField(
-                                value = controller.findQuery,
-                                onValueChange = { controller.updateFindQuery(it) },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = M1caColors.TextPrimary),
-                                cursorBrush = SolidColor(M1caColors.SkyBlue),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        Text("${controller.findActiveIndex}/${controller.findTotalMatches}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily))
-                        Spacer(Modifier.width(8.dp))
-                        IconsaxIcon(IconsaxGlyph.ARROW_LEFT, 16.dp, modifier = Modifier.clickable { controller.findNext(false) })
-                        Spacer(Modifier.width(8.dp))
-                        IconsaxIcon(IconsaxGlyph.ARROW_RIGHT, 16.dp, modifier = Modifier.clickable { controller.findNext(true) })
-                        Spacer(Modifier.width(8.dp))
-                        IconsaxIcon(IconsaxGlyph.CLOSE, 16.dp, M1caColors.TextSecondary, Modifier.clickable { controller.closeFindInPage() })
-                    }
-                }
-            }
 
             if (tab != null && !tab.isHome && tab.progress in 1..25) {
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    GlassCapsule(
-                        selected = false,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
-                        modifier = Modifier.padding(top = 8.dp)
-                    ) {
-                        Text(
-                            text = "Loading ${tab.currentHost ?: "page"}…",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = JetBrainsMonoFamily,
-                                color = M1caColors.TextPrimary
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                GlassCapsule(
+                    selected = false,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 8.dp)
+                ) {
+                    Text(
+                        text = "Loading ${tab.currentHost ?: "page"}…",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            color = M1caColors.TextPrimary
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
-        }
 
-        // Unobtrusive floating exit-immersive pill when Immersive Mode is ON
-        if (controller.immersiveMode) {
-            GlassCapsule(
-                selected = false,
-                onClick = { controller.toggleImmersiveMode() },
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(16.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconsaxIcon(IconsaxGlyph.MAXIMIZE, 14.dp, M1caColors.TextPrimary)
-                    Spacer(Modifier.width(5.dp))
-                    Text("Show Bar", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary))
+            // Unobtrusive floating exit-immersive pill when Immersive Mode is ON
+            if (controller.immersiveMode) {
+                GlassCapsule(
+                    selected = false,
+                    onClick = { controller.toggleImmersiveMode() },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(16.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconsaxIcon(IconsaxGlyph.MAXIMIZE, 14.dp, M1caColors.TextPrimary)
+                        Spacer(Modifier.width(5.dp))
+                        Text("Show Bar", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary))
+                    }
                 }
             }
         }
