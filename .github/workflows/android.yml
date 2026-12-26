@@ -106,11 +106,48 @@ jobs:
           gradle-version: '8.7'
           validate-wrappers: false
 
+      - name: Restore release keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.M1CA_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.M1CA_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.M1CA_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.M1CA_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_B64:-}" ]; then
+            echo "::warning::M1CA_KEYSTORE_B64 is not set — the release APK will be signed with a throwaway debug key"
+            exit 0
+          fi
+          KEYSTORE_PATH="${RUNNER_TEMP}/m1ca-release.p12"
+          printf '%s' "${KEYSTORE_B64}" | base64 -d > "${KEYSTORE_PATH}"
+          chmod 600 "${KEYSTORE_PATH}"
+          {
+            echo "M1CA_KEYSTORE_PATH=${KEYSTORE_PATH}"
+            echo "M1CA_KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD}"
+            echo "M1CA_KEY_ALIAS=${KEY_ALIAS}"
+            echo "M1CA_KEY_PASSWORD=${KEY_PASSWORD}"
+          } >> "${GITHUB_ENV}"
+          echo "release keystore restored (alias ${KEY_ALIAS})"
+
       - name: Run Unit Tests & Build R8 Minified Release APK
         run: |
           gradle :app:testDebugUnitTest :app:assembleRelease --no-daemon --stacktrace \
             -Pvname=${{ github.event.inputs.vname || '1.0.0' }} \
             -Pvcode=${{ github.event.inputs.vcode || '1' }}
+
+      - name: Verify release signature
+        run: |
+          set -euo pipefail
+          APK="$(ls app/build/outputs/apk/release/*.apk | head -1)"
+          if [ -z "${M1CA_KEYSTORE_PATH:-}" ]; then
+            echo "::error::No release keystore restored — refusing to ship a debug-signed APK"
+            exit 1
+          fi
+          if grep -a -q "Android Debug" "$APK"; then
+            echo "::error::APK is signed with the Android debug key"
+            exit 1
+          fi
+          echo "release APK carries a non-debug signing certificate"
 
       - name: Prepare Release APK
         run: |
