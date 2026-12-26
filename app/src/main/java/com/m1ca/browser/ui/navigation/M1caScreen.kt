@@ -16,9 +16,9 @@ enum class M1caScreen(
 
     // Core Browser & Split-View
     HOME(M1caNavTab.HOME, true),
-    BROWSER_VIEW(M1caNavTab.EXPLORE, true),
-    SPLIT_VIEW(M1caNavTab.EXPLORE, false),
-    TAB_MANAGER(M1caNavTab.DOWNLOADS, true),
+    BROWSER_VIEW(M1caNavTab.HOME, false),
+    SPLIT_VIEW(M1caNavTab.HOME, false),
+    TAB_MANAGER(M1caNavTab.HOME, false),
 
     // Dedicated AI & X-Ray Workspace
     AI_CHAT(M1caNavTab.AGENT, true),
@@ -27,7 +27,7 @@ enum class M1caScreen(
     RESEARCH_MODE(M1caNavTab.AGENT, true),
     PAGE_SUMMARY(M1caNavTab.AGENT, true),
     AGENT_TASKS(M1caNavTab.AGENT, true),
-    PAGE_XRAY(M1caNavTab.EXPLORE, false),
+    PAGE_XRAY(M1caNavTab.HOME, false),
 
     // Dedicated Privacy Center
     PRIVACY_DASHBOARD(M1caNavTab.SETTINGS, true),

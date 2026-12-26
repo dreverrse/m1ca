@@ -31,6 +31,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -220,6 +223,36 @@ fun HomeScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                }
+
+                if (controller.tabs.any { !it.isHome } || controller.tabs.size > 1) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(M1caColors.ElevatedSurface)
+                            .border(0.75.dp, M1caColors.GlassBorder, CircleShape)
+                            .springClickable { onNavigate(M1caScreen.TAB_MANAGER) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(21.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .border(1.3.dp, M1caColors.TextPrimary, RoundedCornerShape(6.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (controller.tabs.size > 99) ":D" else "${controller.tabs.size}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFamily,
+                                    color = M1caColors.TextPrimary,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
 
@@ -1070,6 +1103,13 @@ fun BrowserViewScreen(
                 showToolsSheet = false
                 controller.activateInspectMode()
             }
+            SheetRow(
+                if (controller.zapModeActive) "Element Zapper: ON (Tap to stop)" else "Element Zapper (Erase Ads)",
+                IconsaxGlyph.FLASH
+            ) {
+                showToolsSheet = false
+                controller.toggleZapMode()
+            }
             SheetRow("Find in Page", IconsaxGlyph.SEARCH) {
                 showToolsSheet = false; controller.isFindBarVisible = true
             }
@@ -1284,8 +1324,8 @@ private fun SheetRow(label: String, glyph: Char, onClick: () -> Unit) {
 @Composable
 fun TabManagerScreen(
     controller: M1caBrowserController,
-    onOpenBrowser: () -> Unit,
-    onNavigate: (M1caScreen) -> Unit
+    onOpenTab: (isHomeTab: Boolean) -> Unit,
+    onBack: () -> Unit
 ) {
     var selectedSpace by remember { mutableStateOf<TabSpace?>(null) }
     var confirmBurn by remember { mutableStateOf(false) }
@@ -1296,35 +1336,71 @@ fun TabManagerScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.StudioBackdropBrush)
+            .background(M1caColors.Canvas)
             .padding(horizontal = M1caSpacing.lg)
     ) {
-        Spacer(Modifier.height(16.dp))
-        LibrarySegmentBar(active = M1caScreen.TAB_MANAGER, onSelect = onNavigate)
         Spacer(Modifier.height(14.dp))
 
+        // Clean Chrome-style Top Bar: Back + New Tab pill + Tab count + Burn All
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Tab Spaces", style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${controller.tabs.size} isolated tab(s)", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-            }
-            Spacer(Modifier.width(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassCapsule(selected = true, onClick = {
-                    controller.createTab(space = selectedSpace ?: TabSpace.FOCUS, switchTo = true)
-                    onOpenBrowser()
-                }) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(M1caColors.ElevatedSurface)
+                        .border(0.75.dp, M1caColors.GlassBorder, CircleShape)
+                        .springClickable(onClick = onBack),
+                    contentAlignment = Alignment.Center
+                ) {
+                    IconsaxIcon(IconsaxGlyph.ARROW_LEFT, 18.dp, M1caColors.TextPrimary)
+                }
+                Spacer(Modifier.width(10.dp))
+                GlassCapsule(
+                    selected = true,
+                    onClick = {
+                        controller.createTab(space = selectedSpace ?: TabSpace.FOCUS, switchTo = true)
+                        onOpenTab(true)
+                    },
+                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp)
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconsaxIcon(IconsaxGlyph.ADD, 14.dp, M1caColors.OnWhite)
-                        Spacer(Modifier.width(4.dp))
+                        IconsaxIcon(IconsaxGlyph.ADD, 15.dp, M1caColors.OnWhite)
+                        Spacer(Modifier.width(5.dp))
                         Text("New Tab", style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.OnWhite))
                     }
                 }
-                GlassCapsule(selected = false, onClick = { confirmBurn = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)) {
+            }
+
+            Spacer(Modifier.width(8.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${controller.tabs.size} tab",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = JetBrainsMonoFamily,
+                        color = M1caColors.TextSecondary
+                    ),
+                    maxLines = 1
+                )
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(M1caColors.ElevatedSurface)
+                        .border(0.75.dp, M1caColors.GlassBorder, CircleShape)
+                        .springClickable { confirmBurn = true },
+                    contentAlignment = Alignment.Center
+                ) {
                     IconsaxIcon(IconsaxGlyph.BROOM, 16.dp, M1caColors.Danger)
                 }
             }
@@ -1337,33 +1413,60 @@ fun TabManagerScreen(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            GlassCapsule(selected = selectedSpace == null, onClick = { selectedSpace = null }) {
-                Text("All", style = MaterialTheme.typography.labelSmall.copy(color = if (selectedSpace == null) M1caColors.OnWhite else M1caColors.TextSecondary))
+            GlassCapsule(
+                selected = selectedSpace == null,
+                onClick = { selectedSpace = null },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    "All (${controller.tabs.size})",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = if (selectedSpace == null) M1caColors.OnWhite else M1caColors.TextSecondary
+                    )
+                )
             }
             TabSpace.entries.forEach { sp ->
                 val active = selectedSpace == sp
-                GlassCapsule(selected = active, onClick = { selectedSpace = sp }) {
-                    Text(sp.label, style = MaterialTheme.typography.labelSmall.copy(color = if (active) M1caColors.OnWhite else M1caColors.TextSecondary))
+                GlassCapsule(
+                    selected = active,
+                    onClick = { selectedSpace = sp },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        sp.label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = if (active) M1caColors.OnWhite else M1caColors.TextSecondary
+                        )
+                    )
                 }
             }
         }
 
         Spacer(Modifier.height(14.dp))
-        LazyColumn(
+
+        // Chrome-style 2-Column Visual Tab Card Grid
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = M1caSpacing.FloatingNavClearance)
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 24.dp)
         ) {
-            itemsIndexed(visibleTabs, key = { _, pair -> pair.second.id }) { _, (realIdx, tab) ->
-                BrowserTabCard(
-                    title = tab.title,
+            gridItemsIndexed(visibleTabs, key = { _, pair -> pair.second.id }) { _, (realIdx, tab) ->
+                ChromeStyleTabCard(
+                    title = if (tab.isHome) "New Tab" else tab.title.ifBlank { tab.currentHost ?: "Tab" },
+                    host = if (tab.isHome) "Start Page" else (tab.currentHost ?: tab.url),
                     url = tab.url,
                     spaceName = tab.space.label,
+                    isHome = tab.isHome,
                     isActive = realIdx == controller.activeTabIndex,
                     isHttps = tab.isHttps,
                     blockedCount = tab.blockedCount,
                     identitySalt = TabIdentity.saltFor(tab.id),
-                    onSelect = { controller.selectTab(realIdx); onOpenBrowser() },
+                    onSelect = {
+                        controller.selectTab(realIdx)
+                        onOpenTab(tab.isHome)
+                    },
                     onClose = { controller.closeTab(realIdx) }
                 )
             }
@@ -1371,10 +1474,180 @@ fun TabManagerScreen(
     }
 
     if (confirmBurn) {
-        GlassModal("Burn All Tabs?", { confirmBurn = false }, subtitle = "Destroys every tab and shreds all cookies, cache & history.") {
+        GlassModal("Close & Burn All Tabs?", { confirmBurn = false }, subtitle = "Destroys every tab and shreds all cookies, cache & history.") {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 GlassButton("Cancel", { confirmBurn = false }, Modifier.weight(1f), variant = GlassButtonVariant.SecondaryGlass)
-                GlassButton("Burn All", { confirmBurn = false; controller.shredSession() }, Modifier.weight(1f), glyph = IconsaxGlyph.BROOM, variant = GlassButtonVariant.Danger)
+                GlassButton("Burn All", { confirmBurn = false; controller.shredSession(); onOpenTab(true) }, Modifier.weight(1f), glyph = IconsaxGlyph.BROOM, variant = GlassButtonVariant.Danger)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChromeStyleTabCard(
+    title: String,
+    host: String,
+    url: String,
+    spaceName: String,
+    isHome: Boolean,
+    isActive: Boolean,
+    isHttps: Boolean,
+    blockedCount: Int,
+    identitySalt: Int,
+    onSelect: () -> Unit,
+    onClose: () -> Unit
+) {
+    val cardShape = RoundedCornerShape(18.dp)
+    val initial = host.removePrefix("www.").firstOrNull()?.uppercaseChar()?.toString() ?: "M"
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(192.dp)
+            .clip(cardShape)
+            .background(M1caColors.ElevatedSurface)
+            .border(
+                width = if (isActive) 2.dp else 0.75.dp,
+                color = if (isActive) M1caColors.SkyBlue else M1caColors.GlassBorder,
+                shape = cardShape
+            )
+            .springClickable(onClick = onSelect)
+            .padding(8.dp)
+    ) {
+        // Chrome Card Header: Lock + Title + Close X
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconsaxIcon(
+                glyph = if (isHome) IconsaxGlyph.HOME else if (isHttps) IconsaxGlyph.LOCK else IconsaxGlyph.UNLOCK,
+                size = 12.dp,
+                tint = if (isActive) M1caColors.SkyBlue else if (isHttps) M1caColors.Emerald else M1caColors.Amber
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    color = M1caColors.TextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(4.dp))
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(M1caColors.CanvasDeep)
+                    .clickable(onClick = onClose),
+                contentAlignment = Alignment.Center
+            ) {
+                IconsaxIcon(IconsaxGlyph.CLOSE, 12.dp, M1caColors.TextSecondary)
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+
+        // Chrome Card Webpage Preview Area
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(M1caColors.Canvas)
+                .border(0.5.dp, M1caColors.Divider, RoundedCornerShape(12.dp))
+                .padding(10.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            if (isHome) {
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        M1caLogoMark(height = 22.dp, tint = M1caColors.TextPrimary)
+                        Spacer(Modifier.height(6.dp))
+                        Text("Start Page", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(if (isActive) M1caColors.SkyBlueFill else M1caColors.ElevatedSurface)
+                            .border(0.75.dp, if (isActive) M1caColors.SkyBlueBorder else M1caColors.GlassBorder, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = initial,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                color = M1caColors.SkyBlue,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = host,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            color = M1caColors.TextPrimary
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val pathPreview = url.substringAfter(host, "").take(28)
+                    if (pathPreview.isNotBlank() && pathPreview != "/") {
+                        Text(
+                            text = pathPreview,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFamily,
+                                color = M1caColors.TextMuted
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            // Bottom Mini Status Strip inside Card
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "$spaceName • #$identitySalt",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = JetBrainsMonoFamily,
+                        color = M1caColors.TextMuted
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (blockedCount > 0) {
+                    Text(
+                        text = "${blockedCount}×",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            color = M1caColors.Emerald,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        maxLines = 1
+                    )
+                }
             }
         }
     }

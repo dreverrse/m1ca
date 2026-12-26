@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
@@ -60,6 +62,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -264,21 +267,32 @@ fun AiChatScreen(
     controller: M1caBrowserController,
     onNavigate: (M1caScreen) -> Unit,
     onOpenUrl: (String) -> Unit,
-    openThemesOnLaunch: Boolean = false
+    openThemesOnLaunch: Boolean = false,
+    onTypingActiveChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val isKeyboardOpen = WindowInsets.ime.getBottom(density) > 0
     val listState = rememberLazyListState()
 
     var input by remember { mutableStateOf("") }
+    var isComposerFocused by remember { mutableStateOf(false) }
     var attachment by remember { mutableStateOf<ChatAttachment?>(null) }
     var isLoadingAttachment by remember { mutableStateOf(false) }
     var isAttachmentThinking by remember { mutableStateOf(false) }
     var showRedactionModal by remember { mutableStateOf(false) }
     var showThemesModal by remember { mutableStateOf(openThemesOnLaunch) }
     var themePromptInput by remember { mutableStateOf("") }
+
+    val isTypingActive = isComposerFocused || isKeyboardOpen || input.isNotEmpty()
+    LaunchedEffect(isTypingActive) {
+        onTypingActiveChanged(isTypingActive)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onTypingActiveChanged(false) }
+    }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -388,8 +402,12 @@ fun AiChatScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(M1caColors.Canvas)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { focusManager.clearFocus() }
             .padding(horizontal = M1caSpacing.lg)
-            .padding(bottom = if (isKeyboardOpen) 10.dp else M1caSpacing.FloatingNavClearance)
+            .padding(bottom = if (isTypingActive) 10.dp else M1caSpacing.FloatingNavClearance)
     ) {
         Spacer(Modifier.height(12.dp))
 
@@ -564,6 +582,7 @@ fun AiChatScreen(
         ClaudeComposer(
             value = input,
             onValueChange = { input = it },
+            onFocusChanged = { isComposerFocused = it },
             attachment = attachment,
             isLoadingAttachment = isLoadingAttachment,
             hasCloudAi = hasCloudAi,
@@ -574,7 +593,10 @@ fun AiChatScreen(
             onUploadClick = { filePicker.launch(arrayOf("image/*", "text/*", "application/pdf", "*/*")) },
             onOpenThemes = { showThemesModal = true },
             onOpenSettings = { onNavigate(M1caScreen.SETTINGS) },
-            onSubmit = { sendCurrentMessage() }
+            onSubmit = {
+                focusManager.clearFocus()
+                sendCurrentMessage()
+            }
         )
     }
 
@@ -798,6 +820,7 @@ private fun ClaudeChatEntry(
 private fun ClaudeComposer(
     value: String,
     onValueChange: (String) -> Unit,
+    onFocusChanged: (Boolean) -> Unit,
     attachment: ChatAttachment?,
     isLoadingAttachment: Boolean,
     hasCloudAi: Boolean,
@@ -938,7 +961,9 @@ private fun ClaudeComposer(
                 cursorBrush = SolidColor(M1caColors.SkyBlue),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { if (canSend) onSubmit() }),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { onFocusChanged(it.isFocused) }
             )
         }
 

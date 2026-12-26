@@ -3,6 +3,8 @@ package com.m1ca.browser.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -461,13 +463,18 @@ fun SettingsScreen(
     controller: M1caBrowserController,
     onNavigate: (M1caScreen) -> Unit
 ) {
+    val context = LocalContext.current
     val rev = controller.configRevision
     val cfg = controller.config
     val activeProvider = remember(rev) { AiProvider.fromName(cfg.aiProvider) }
+    val uiPrefs = remember(context) { context.getSharedPreferences("m1ca_ui_prefs", Context.MODE_PRIVATE) }
+    var customDnsName by remember { mutableStateOf(uiPrefs.getString("custom_dns_name", "System Default") ?: "System Default") }
+    var customDnsHost by remember { mutableStateOf(uiPrefs.getString("custom_dns_host", "") ?: "") }
     var showEngineModal by remember { mutableStateOf(false) }
     var showThreadsModal by remember { mutableStateOf(false) }
     var showCityModal by remember { mutableStateOf(false) }
     var showAiModal by remember { mutableStateOf(false) }
+    var showDnsModal by remember { mutableStateOf(false) }
     var smartDark by remember(rev) { mutableStateOf(cfg.smartWebDarkMode) }
     var bionicDefault by remember(rev) { mutableStateOf(cfg.bionicReadingEnabled) }
 
@@ -542,6 +549,12 @@ fun SettingsScreen(
         Text("PRIVACY & SHIELD", style = MaterialTheme.typography.labelSmall)
         Spacer(Modifier.height(8.dp))
         GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp)) {
+            IosGroupRow(
+                "Custom DNS (Private DNS / DoH)",
+                if (customDnsHost.isNotBlank()) "$customDnsName • $customDnsHost" else "System Default — bypass ISP blocks (.show, DDG)",
+                IconsaxGlyph.GLOBAL
+            ) { showDnsModal = true }
+            IosDivider()
             IosGroupRow("Privacy Dashboard", "${controller.sessionAdsBlocked} blocked • Audit & Sandbox", IconsaxGlyph.SHIELD_TICK) {
                 onNavigate(M1caScreen.PRIVACY_DASHBOARD)
             }
@@ -724,6 +737,120 @@ fun SettingsScreen(
                     }
                     controller.bumpConfigRevision()
                     showAiModal = false
+                }, Modifier.weight(1f), variant = GlassButtonVariant.PrimaryWhite)
+            }
+        }
+    }
+
+    if (showDnsModal) {
+        val dnsPresets = listOf(
+            Triple("System Default", "", "Follow Android system DNS"),
+            Triple("Cloudflare 1.1.1.1", "one.one.one.one", "Fastest encrypted Private DNS"),
+            Triple("Google Public DNS", "dns.google", "Reliable global DNS"),
+            Triple("Quad9 Secure", "dns.quad9.net", "Malware-blocking encrypted DNS"),
+            Triple("AdGuard DNS", "dns.adguard-dns.com", "System-wide ad & tracker DNS"),
+            Triple("NextDNS", "dns.nextdns.io", "Custom privacy DNS")
+        )
+        var draftHost by remember { mutableStateOf(customDnsHost) }
+        var draftName by remember { mutableStateOf(customDnsName) }
+        var copiedNotice by remember { mutableStateOf(false) }
+
+        GlassModal(
+            title = "Custom DNS",
+            subtitle = "Choose a Private DNS preset or type a custom DoT/DoH hostname to bypass ISP DNS blocks.",
+            onDismiss = { showDnsModal = false }
+        ) {
+            dnsPresets.forEach { (label, hostVal, desc) ->
+                val active = draftHost.equals(hostVal, ignoreCase = true)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(M1caRadius.sm))
+                        .clickable {
+                            draftName = label
+                            draftHost = hostVal
+                            copiedNotice = false
+                        }
+                        .padding(vertical = 8.dp, horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            if (hostVal.isNotEmpty()) "$hostVal • $desc" else desc,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (active) IconsaxIcon(IconsaxGlyph.TICK_CIRCLE, 17.dp, M1caColors.Emerald)
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            ModalInputField(
+                label = "Custom DNS Hostname / DoH",
+                value = draftHost,
+                onValueChange = {
+                    draftHost = it
+                    draftName = if (it.isBlank()) "System Default" else "Custom DNS"
+                    copiedNotice = false
+                },
+                placeholder = "e.g. one.one.one.one or dns.quad9.net"
+            )
+
+            if (copiedNotice) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Hostname copied! Paste it into Android Settings → Private DNS.",
+                    style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Emerald)
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            if (draftHost.isNotBlank()) {
+                GlassButton(
+                    text = "Copy & Open Android Private DNS",
+                    onClick = {
+                        val clean = draftHost.trim()
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("Private DNS Hostname", clean))
+                        customDnsName = draftName
+                        customDnsHost = clean
+                        uiPrefs.edit()
+                            .putString("custom_dns_name", draftName)
+                            .putString("custom_dns_host", clean)
+                            .apply()
+                        copiedNotice = true
+                        runCatching {
+                            val intent = Intent(Settings.ACTION_WIRELESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            context.startActivity(intent)
+                        }.onFailure {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
+                        }
+                    },
+                    glyph = IconsaxGlyph.GLOBAL,
+                    variant = GlassButtonVariant.SecondaryGlass,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassButton("Cancel", { showDnsModal = false }, Modifier.weight(1f), variant = GlassButtonVariant.SecondaryGlass)
+                GlassButton("Save", {
+                    val clean = draftHost.trim()
+                    val finalName = if (clean.isEmpty()) "System Default" else draftName
+                    customDnsName = finalName
+                    customDnsHost = clean
+                    uiPrefs.edit()
+                        .putString("custom_dns_name", finalName)
+                        .putString("custom_dns_host", clean)
+                        .apply()
+                    showDnsModal = false
                 }, Modifier.weight(1f), variant = GlassButtonVariant.PrimaryWhite)
             }
         }

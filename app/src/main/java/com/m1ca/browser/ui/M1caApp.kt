@@ -90,6 +90,7 @@ fun M1caApp(
         val density = LocalDensity.current
         val isKeyboardOpen = WindowInsets.ime.getBottom(density) > 0
         var isHomeSearching by remember { mutableStateOf(false) }
+        var isAiTyping by remember { mutableStateOf(false) }
 
         var currentScreen by remember {
             mutableStateOf(
@@ -100,6 +101,8 @@ fun M1caApp(
 
         fun navigateTo(target: M1caScreen, clearStack: Boolean = false) {
             if (target == currentScreen) return
+            isHomeSearching = false
+            isAiTyping = false
             if (clearStack) {
                 backStack.clear()
             } else if (currentScreen != M1caScreen.SPLASH) {
@@ -227,13 +230,30 @@ fun M1caApp(
                     )
                     M1caScreen.BROWSER_VIEW -> BrowserViewScreen(controller, ::navigateTo, ::openUrl)
                     M1caScreen.SPLIT_VIEW -> SplitViewScreen(controller) { goBackOrExit() }
-                    M1caScreen.TAB_MANAGER -> TabManagerScreen(controller, { navigateTo(M1caScreen.BROWSER_VIEW) }, ::navigateTo)
+                    M1caScreen.TAB_MANAGER -> TabManagerScreen(
+                        controller = controller,
+                        onOpenTab = { isHomeTab ->
+                            navigateTo(if (isHomeTab) M1caScreen.HOME else M1caScreen.BROWSER_VIEW)
+                        },
+                        onBack = { goBackOrExit() }
+                    )
                     M1caScreen.AI_CHAT,
                     M1caScreen.AGENT_MODE,
                     M1caScreen.RESEARCH_MODE,
                     M1caScreen.PAGE_SUMMARY,
-                    M1caScreen.AGENT_TASKS -> AiChatScreen(controller, ::navigateTo, ::openUrl)
-                    M1caScreen.AI_THEME_STUDIO -> AiChatScreen(controller, ::navigateTo, ::openUrl, openThemesOnLaunch = true)
+                    M1caScreen.AGENT_TASKS -> AiChatScreen(
+                        controller = controller,
+                        onNavigate = ::navigateTo,
+                        onOpenUrl = ::openUrl,
+                        onTypingActiveChanged = { active -> isAiTyping = active }
+                    )
+                    M1caScreen.AI_THEME_STUDIO -> AiChatScreen(
+                        controller = controller,
+                        onNavigate = ::navigateTo,
+                        onOpenUrl = ::openUrl,
+                        openThemesOnLaunch = true,
+                        onTypingActiveChanged = { active -> isAiTyping = active }
+                    )
                     M1caScreen.PAGE_XRAY -> PageXRayScreen(controller, { goBackOrExit() }, { navigateTo(M1caScreen.ADBLOCK_SETTINGS) })
                     M1caScreen.PRIVACY_DASHBOARD -> PrivacyDashboardScreen(controller, ::navigateTo) { goBackOrExit() }
                     M1caScreen.ADBLOCK_SETTINGS -> AdBlockSettingsScreen(controller) { goBackOrExit() }
@@ -252,15 +272,14 @@ fun M1caApp(
                 }
             }
 
-            // Clean Solid iPhone Floating Navigation Dock:
-            // Auto-hides while browsing live websites, searching, or when keyboard is open!
-            val isBrowsingLiveWebsite = currentScreen == M1caScreen.BROWSER_VIEW && controller.activeTab?.isHome == false
+            // Clean Solid iPhone Floating Navigation Dock (4 items — Explore removed!):
+            // Auto-hides while browsing websites, in Tab Grid, when searching on Home, when typing in AI, or when keyboard is open!
+            val isAiScreen = currentScreen == M1caScreen.AI_CHAT || currentScreen == M1caScreen.AI_THEME_STUDIO
             val showNav = currentScreen.showFloatingNav &&
-                !isBrowsingLiveWebsite &&
                 !controller.isSearchOverlayOpen &&
                 !isKeyboardOpen &&
                 !(currentScreen == M1caScreen.HOME && isHomeSearching) &&
-                !(currentScreen == M1caScreen.BROWSER_VIEW && controller.immersiveMode)
+                !(isAiScreen && isAiTyping)
             AnimatedVisibility(
                 visible = showNav,
                 enter = fadeIn(tween(150)) + slideInVertically(spring(0.82f, Spring.StiffnessMediumLow)) { it },
@@ -273,7 +292,6 @@ fun M1caApp(
                     onSelect = { tab ->
                         val dest = when (tab) {
                             M1caNavTab.HOME -> M1caScreen.HOME
-                            M1caNavTab.EXPLORE -> M1caScreen.BROWSER_VIEW
                             M1caNavTab.AGENT -> M1caScreen.AI_CHAT
                             M1caNavTab.DOWNLOADS -> M1caScreen.DOWNLOADS
                             M1caNavTab.SETTINGS -> M1caScreen.SETTINGS

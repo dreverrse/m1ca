@@ -492,7 +492,6 @@ fun AIMessageBubble(
 
 enum class M1caNavTab(val label: String, val glyph: Char) {
     HOME("Home", IconsaxGlyph.HOME),
-    EXPLORE("Explore", IconsaxGlyph.EXPLORE),
     AGENT("AI", IconsaxGlyph.CPU),
     DOWNLOADS("Downloads", IconsaxGlyph.DOWNLOAD),
     SETTINGS("Settings", IconsaxGlyph.SETTINGS)
@@ -652,9 +651,9 @@ fun BrowserToolbar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
             .shadow(
-                elevation = if (isDark) 10.dp else 8.dp,
+                elevation = if (isDark) 8.dp else 5.dp,
                 shape = barShape,
                 ambientColor = M1caColors.activePalette.ambientShadow,
                 spotColor = M1caColors.activePalette.spotShadow
@@ -666,7 +665,7 @@ fun BrowserToolbar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 5.dp),
+                .padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ToolbarGlyphBtn(
@@ -676,51 +675,43 @@ fun BrowserToolbar(
                 onClick = onHome
             )
 
-            ToolbarGlyphBtn(
-                glyph = IconsaxGlyph.ARROW_LEFT,
-                tint = if (canGoBack) M1caColors.TextPrimary else M1caColors.TextMuted,
-                enabled = canGoBack,
-                onClick = onBack
-            )
+            Spacer(Modifier.width(4.dp))
 
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(M1caRadius.capsule))
-                    .springClickable(onClick = onShieldClick)
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconsaxIcon(IconsaxGlyph.SHIELD_TICK, size = 16.dp, tint = M1caColors.Emerald)
-                if (blockedCount > 0) {
-                    Spacer(Modifier.width(2.dp))
-                    Text(
-                        text = if (blockedCount > 99) "99+" else "$blockedCount",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = JetBrainsMonoFamily,
-                            color = M1caColors.Emerald,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        maxLines = 1
-                    )
-                }
-            }
-
+            // Clean Chrome/Safari wide address capsule (Shield/Lock -> X-Ray, URL -> Search, Reload -> Refresh)
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(M1caRadius.capsule))
                     .background(innerPillBg)
-                    .border(0.6.dp, M1caColors.GlassBorderSubtle, RoundedCornerShape(M1caRadius.capsule))
                     .clickable(onClick = onAddressClick)
-                    .padding(horizontal = 9.dp, vertical = 7.dp),
+                    .padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconsaxIcon(
-                    glyph = if (isHttps) IconsaxGlyph.LOCK else IconsaxGlyph.UNLOCK,
-                    size = 12.dp,
-                    tint = if (isHttps) M1caColors.Emerald else M1caColors.Amber
-                )
-                Spacer(Modifier.width(5.dp))
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(M1caRadius.capsule))
+                        .springClickable(onClick = onShieldClick)
+                        .padding(end = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconsaxIcon(
+                        glyph = if (isHttps) IconsaxGlyph.LOCK else IconsaxGlyph.UNLOCK,
+                        size = 13.dp,
+                        tint = if (isHttps) M1caColors.Emerald else M1caColors.Amber
+                    )
+                    if (blockedCount > 0) {
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            text = if (blockedCount > 99) "99+" else "$blockedCount",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFamily,
+                                color = M1caColors.Emerald,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                }
                 Text(
                     text = displayUrl.ifBlank { "Search or URL" },
                     style = MaterialTheme.typography.labelMedium.copy(
@@ -732,10 +723,10 @@ fun BrowserToolbar(
                     modifier = Modifier.weight(1f)
                 )
                 if (displayUrl.isNotBlank()) {
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                     Box(
                         modifier = Modifier
-                            .size(22.dp)
+                            .size(24.dp)
                             .clip(CircleShape)
                             .springClickable(onClick = onReload),
                         contentAlignment = Alignment.Center
@@ -749,39 +740,30 @@ fun BrowserToolbar(
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .padding(start = 3.dp)
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(if (zapModeActive) M1caColors.SkyBlueFill else Color.Transparent)
-                    .border(1.dp, if (zapModeActive) M1caColors.SkyBlueBorder else Color.Transparent, CircleShape)
-                    .springClickable(onClick = onZapToggle),
-                contentAlignment = Alignment.Center
-            ) {
-                IconsaxIcon(IconsaxGlyph.FLASH, 15.dp, if (zapModeActive) M1caColors.SkyBlue else M1caColors.TextSecondary)
-            }
+            Spacer(Modifier.width(6.dp))
 
+            // Chrome-style Tab Switcher Square
             Box(
                 modifier = Modifier
-                    .padding(start = 2.dp)
-                    .size(24.dp)
+                    .size(26.dp)
                     .clip(RoundedCornerShape(7.dp))
-                    .border(1.2.dp, M1caColors.SkyBlueBorder, RoundedCornerShape(7.dp))
+                    .border(1.4.dp, M1caColors.TextPrimary, RoundedCornerShape(7.dp))
                     .springClickable(onClick = onTabsClick),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "$tabCount",
+                    text = if (tabCount > 99) ":D" else "$tabCount",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = JetBrainsMonoFamily,
-                        color = M1caColors.SkyBlue,
+                        color = M1caColors.TextPrimary,
                         fontWeight = FontWeight.Bold
-                    )
+                    ),
+                    maxLines = 1
                 )
             }
 
-            ToolbarGlyphBtn(glyph = IconsaxGlyph.MORE, tint = M1caColors.TextSecondary, onClick = onMoreClick)
+            Spacer(Modifier.width(2.dp))
+            ToolbarGlyphBtn(glyph = IconsaxGlyph.MORE, tint = M1caColors.TextPrimary, onClick = onMoreClick)
         }
     }
 }
