@@ -47,6 +47,18 @@
             </intent-filter>
         </activity>
 
+        <!-- Hands a completed download to the system installer / viewer as a
+             content:// uri (file:// is rejected since Android 9). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- Ephemeral cleanup service triggered when swiped away from Android Recents -->
         <service
             android:name=".privacy.SessionCleanupService"

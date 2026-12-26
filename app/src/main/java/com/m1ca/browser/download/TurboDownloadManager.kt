@@ -245,31 +245,61 @@ class TurboDownloadManager(
     }
 
     fun openFile(task: TurboDownloadTask) {
-        val uriStr = task.savedUri
-        if (uriStr.isNullOrBlank()) {
+        val isApk = task.mimeType.contains("android.package-archive", true) ||
+            task.fileName.endsWith(".apk", true)
+        if (isApk && !context.packageManager.canRequestPackageInstalls()) {
+            onToast("Izinkan install dari m1ca, lalu buka lagi filenya")
+            runCatching {
+                context.startActivity(
+                    Intent(
+                        android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${context.packageName}")
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+            return
+        }
+        if (task.savedUri.isNullOrBlank()) {
             onToast("Saved in Downloads/${task.fileName}")
             return
         }
-        val isApk = task.mimeType.contains("android.package-archive", true) ||
-            task.fileName.endsWith(".apk", true)
+        // package installer and viewers want a content:// uri we can grant
+        val shareUri = providerUriFor(task) ?: Uri.parse(task.savedUri)
+        val mime = if (isApk) "application/vnd.android.package-archive"
+        else task.mimeType.ifBlank { "*/*" }
         runCatching {
-            if (isApk && !context.packageManager.canRequestPackageInstalls()) {
-                onToast("Izinkan install dari m1ca, lalu buka lagi filenya")
-                val settings = Intent(
-                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:${context.packageName}")
-                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(settings)
-                return
-            }
             val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(Uri.parse(uriStr), task.mimeType.ifBlank { "*/*" })
+                setDataAndType(shareUri, mime)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
         }.onFailure {
             onToast("File saved in Downloads/${task.fileName}")
         }
+    }
+
+    /** Copies the finished file to cache/shared and exposes it through FileProvider. */
+    private fun providerUriFor(task: TurboDownloadTask): Uri? {
+        val saved = task.savedUri ?: return null
+        val outDir = File(context.cacheDir, "shared").apply { mkdirs() }
+        val outFile = File(outDir, sanitizeFileName(task.fileName))
+        val copied = runCatching {
+            val input = when {
+                saved.startsWith("content://") -> context.contentResolver.openInputStream(Uri.parse(saved))
+                saved.startsWith("file://") -> File(Uri.parse(saved).path ?: return@runCatching false).inputStream()
+                else -> null
+            } ?: return@runCatching false
+            input.use { inp -> outFile.outputStream().use { out -> inp.copyTo(out, 64 * 1024) } }
+            true
+        }.getOrDefault(false)
+        if (!copied && !outFile.exists()) return null
+        return runCatching {
+            androidx.core.content.FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                outFile
+            )
+        }.getOrNull()
     }
 
     fun shutdown() {
@@ -603,10 +633,14 @@ class TurboDownloadManager(
     }
 
     private fun publishToPublicDownloads(partFile: File, fileName: String, mimeType: String): String? {
+        // An APK stored as octet-stream cannot be handed to the installer later.
+        val effectiveMime = if (fileName.endsWith(".apk", ignoreCase = true)) {
+            "application/vnd.android.package-archive"
+        } else mimeType.ifBlank { "application/octet-stream" }
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                put(MediaStore.Downloads.MIME_TYPE, mimeType.ifBlank { "application/octet-stream" })
+                put(MediaStore.Downloads.MIME_TYPE, effectiveMime)
                 put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/m1ca")
                 put(MediaStore.Downloads.IS_PENDING, 1)
             }
