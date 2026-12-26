@@ -1161,6 +1161,7 @@ class M1caBrowserController(
                 requestHost = uri.host.orEmpty(),
                 wasBlocked = decision is RequestGate.Decision.Block
             )
+            if (request.isForMainFrame) TabIdentity.noteHost(tab.id, uri.host.orEmpty())
 
             return when (decision) {
                 is RequestGate.Decision.Allow -> super.shouldInterceptRequest(view, request)

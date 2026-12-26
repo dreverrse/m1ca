@@ -22,7 +22,8 @@ import java.util.concurrent.ConcurrentHashMap
 object TabIdentity {
 
     private val salts = ConcurrentHashMap<String, Int>()
-    private val stashes = ConcurrentHashMap<String, List<String>>()
+    private val hostsByTab = ConcurrentHashMap<String, MutableSet<String>>()
+    private val stashes = ConcurrentHashMap<String, Map<String, String>>()
 
     @Volatile
     private var activeTabId: String? = null
@@ -34,20 +35,38 @@ object TabIdentity {
         salts[tabId] = SecureRandom().nextInt(255) + 1
     }
 
+    /** Records a host this tab has touched; cookies can only be read per host. */
+    fun noteHost(tabId: String, host: String) {
+        val clean = host.lowercase().trim().removePrefix("www.")
+        if (clean.isEmpty()) return
+        hostsByTab.getOrPut(tabId) {
+            java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+        }.add(clean)
+    }
+
+    private fun snapshot(cm: CookieManager, tabId: String) {
+        val map = HashMap<String, String>()
+        for (host in hostsByTab[tabId].orEmpty()) {
+            val header = runCatching { cm.getCookie("https://$host/") }.getOrNull()
+            if (!header.isNullOrBlank()) map[host] = header
+        }
+        stashes[tabId] = map
+    }
+
     /** Stashes the current jar and loads [tabId]'s own cookies. */
     fun switchTo(tabId: String) {
         val cm = CookieManager.getInstance()
         val previous = activeTabId
         if (previous == tabId) return
 
-        if (previous != null) {
-            stashes[previous] = runCatching { cm.getAllCookies().toList() }.getOrDefault(emptyList())
-        }
+        if (previous != null) snapshot(cm, previous)
 
         runCatching { cm.removeAllCookies(null) }
-        for (cookie in stashes[tabId].orEmpty()) {
-            val domain = cookieDomain(cookie) ?: continue
-            runCatching { cm.setCookie("https://$domain/", cookie) }
+        for ((host, header) in stashes[tabId].orEmpty()) {
+            for (pair in header.split(';')) {
+                val clean = pair.trim()
+                if (clean.isNotEmpty()) runCatching { cm.setCookie("https://$host/", clean) }
+            }
         }
         runCatching { cm.flush() }
         activeTabId = tabId
@@ -55,22 +74,17 @@ object TabIdentity {
 
     fun forget(tabId: String) {
         stashes.remove(tabId)
+        hostsByTab.remove(tabId)
         salts.remove(tabId)
         if (activeTabId == tabId) activeTabId = null
     }
 
     fun forgetAll() {
         stashes.clear()
+        hostsByTab.clear()
         salts.clear()
         activeTabId = null
     }
 
     fun activeTab(): String? = activeTabId
-
-    private fun cookieDomain(cookie: String): String? =
-        cookie.split(';')
-            .firstOrNull { it.trim().startsWith("domain=", ignoreCase = true) }
-            ?.substringAfter('=')
-            ?.trim()
-            ?.removePrefix(".")
 }
