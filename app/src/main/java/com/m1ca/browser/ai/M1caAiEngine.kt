@@ -346,7 +346,9 @@ object M1caAiEngine {
         systemPrompt: String,
         userPrompt: String,
         config: PrivacyConfig,
-        maxTokens: Int = 450
+        maxTokens: Int = 450,
+        imageBase64: String? = null,
+        imageMime: String? = null
     ): String? {
         val provider = AiProvider.fromName(config.aiProvider)
         if (provider == AiProvider.ON_DEVICE) return null
@@ -414,30 +416,70 @@ object M1caAiEngine {
                 }
             }
 
+            val hasImage = !imageBase64.isNullOrEmpty() && !imageMime.isNullOrEmpty()
+
             val payload = when {
-                isClaude -> JSONObject()
-                    .put("model", model)
-                    .put("max_tokens", maxTokens)
-                    .put("system", systemPrompt)
-                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", userPrompt)))
-                    .toString()
+                isClaude -> {
+                    val blocks = JSONArray()
+                    if (hasImage) {
+                        blocks.put(
+                            JSONObject().put("type", "image").put(
+                                "source",
+                                JSONObject().put("type", "base64")
+                                    .put("media_type", imageMime)
+                                    .put("data", imageBase64)
+                            )
+                        )
+                    }
+                    blocks.put(JSONObject().put("type", "text").put("text", userPrompt))
+                    JSONObject()
+                        .put("model", model)
+                        .put("max_tokens", maxTokens)
+                        .put("system", systemPrompt)
+                        .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", blocks)))
+                        .toString()
+                }
 
-                isGemini -> JSONObject()
-                    .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
-                    .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", userPrompt)))))
-                    .put("generationConfig", JSONObject().put("maxOutputTokens", maxTokens))
-                    .toString()
+                isGemini -> {
+                    val parts = JSONArray()
+                    if (hasImage) {
+                        parts.put(
+                            JSONObject().put(
+                                "inlineData",
+                                JSONObject().put("mimeType", imageMime).put("data", imageBase64)
+                            )
+                        )
+                    }
+                    parts.put(JSONObject().put("text", userPrompt))
+                    JSONObject()
+                        .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
+                        .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
+                        .put("generationConfig", JSONObject().put("maxOutputTokens", maxTokens))
+                        .toString()
+                }
 
-                else -> JSONObject()
-                    .put("model", model)
-                    .put(
-                        "messages",
+                else -> {
+                    val userContent: Any = if (hasImage) {
                         JSONArray()
-                            .put(JSONObject().put("role", "system").put("content", systemPrompt))
-                            .put(JSONObject().put("role", "user").put("content", userPrompt))
-                    )
-                    .put("max_tokens", maxTokens)
-                    .toString()
+                            .put(JSONObject().put("type", "text").put("text", userPrompt))
+                            .put(
+                                JSONObject().put("type", "image_url").put(
+                                    "image_url",
+                                    JSONObject().put("url", "data:$imageMime;base64,$imageBase64")
+                                )
+                            )
+                    } else userPrompt
+                    JSONObject()
+                        .put("model", model)
+                        .put(
+                            "messages",
+                            JSONArray()
+                                .put(JSONObject().put("role", "system").put("content", systemPrompt))
+                                .put(JSONObject().put("role", "user").put("content", userContent))
+                        )
+                        .put("max_tokens", maxTokens)
+                        .toString()
+                }
             }
 
             AuditLog.recordEvent(host, "BYOK", "allow", "ALLOWED", "${provider.displayName} (${payload.length} chars)")
@@ -452,6 +494,30 @@ object M1caAiEngine {
                 }
             } else null
         }.getOrNull()
+    }
+
+    /** Largest attachment accepted: 4 MB raw. */
+    const val MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024
+
+    /**
+     * Multimodal BYOK call: prompt plus one binary attachment.
+     * OpenAI-compatible gets an image_url data URL, Anthropic an image base64
+     * block, Gemini an inlineData part. Same gate, same audit, same rate limit
+     * as callProviderText — the attachment does not open a second path out.
+     */
+    fun callProviderWithAttachment(
+        prompt: String,
+        mimeType: String,
+        bytes: ByteArray,
+        snapshot: PageSnapshot?,
+        config: PrivacyConfig,
+        maxTokens: Int = 700
+    ): String? {
+        if (bytes.isEmpty() || bytes.size > MAX_ATTACHMENT_BYTES) return null
+        val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+        val ctx = redactedContext(snapshot)
+        val system = "You are m1ca AI, a fast privacy browser assistant. Active page: ${redactText(snapshot?.title ?: "None", 200)}.\n$ctx"
+        return callProviderText(system, redactText(prompt, 2000), config, maxTokens, b64, mimeType)
     }
 
     /**

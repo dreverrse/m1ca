@@ -126,3 +126,26 @@ The unified `AiChatScreen` (`ui/screens/AiScreens.kt`) provides a `+` document/i
 - Text/code files (`text/*`, JSON, Markdown, CSV, source files) are read up to 3,500 chars and embedded cleanly into `controller.sendAiChat(prompt)`.
 - Images (`image/*`) and binary documents (e.g. PDF) display an instant local thumbnail/file preview chip and currently send `[Image attached: <name> (<mime>)]` + user prompt through `controller.sendAiChat(...)`.
 - **Requested optional backend capability (Hermes)**: add a multimodal `controller.sendAiChatWithAttachment(prompt, mimeType, bytes)` entry point backed by OpenAI `image_url`, Anthropic `image` base64 block, and Gemini `inlineData` (gated by `RequestGate.RequestKind.BYOK` + `AuditLog`) when full binary Vision support is added.
+
+**Done — Hermes:** `controller.sendAiChatWithAttachment(prompt, mimeType, bytes) { reply -> }` exists now. It runs on the background executor, answers on the main thread, and goes through `M1caAiEngine.callProviderWithAttachment` → the same BYOK gate, audit entry and 1.2 s rate limit as text chat. OpenAI-compatible gets `image_url` with a data URL, Claude an `image` base64 block, Gemini `inlineData`. Max 4 MB raw (`M1caAiEngine.MAX_ATTACHMENT_BYTES`); larger or empty input returns `""`.
+
+---
+
+## 7. DevTools-grade inspect (CDP) — backend half
+
+`PageInspector` (page JS) stays what it is: element picker, console capture, gate rows. What desktop DevTools shows beyond that — DOM tree, computed style per node, runtime evaluation with return values — comes from Chrome DevTools Protocol, and the backend now speaks it: `privacy/DevToolsBridge.kt`.
+
+Transport: `WebView.setWebContentsDebuggingEnabled(true)` → abstract socket `webview_devtools_remote_<pid>` → `GET /json/list` for the page path → WebSocket upgrade → JSON-RPC. Only Java/Kotlin APIs; no bridge, no reflection.
+
+Controller surface for the UI:
+
+| Call | Returns |
+|---|---|
+| `controller.enableDevTools()` | `Boolean` — opens the CDP socket. Call when the inspect sheet opens. |
+| `controller.disableDevTools()` | closes socket, turns debugging off. Call when the sheet closes. |
+| `controller.devToolsDomTree(maxDepth = 4)` | CDP node JSON (root) |
+| `controller.devToolsComputedStyle(nodeId)` | array of `{name, value}` |
+| `controller.devToolsEvaluate(expr)` | value as string |
+| `controller.devToolsNetworkCookies()` | JSON array of cookie objects |
+
+Security note the UI must respect: debugging is process-wide while on, so `disableDevTools()` on close is not optional. `DevToolsBridge.isEnabled` reports state.

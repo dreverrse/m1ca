@@ -61,6 +61,7 @@ import com.m1ca.browser.privacy.AdBlockEngine
 import com.m1ca.browser.privacy.AntiFingerprint
 import com.m1ca.browser.privacy.AuditLog
 import com.m1ca.browser.privacy.CosmeticFilter
+import com.m1ca.browser.privacy.DevToolsBridge
 import com.m1ca.browser.privacy.PageDryRun
 import com.m1ca.browser.privacy.PageInspector
 import com.m1ca.browser.privacy.PopupShield
@@ -930,6 +931,45 @@ class M1caBrowserController(
         val wv = activeTab?.webView ?: return onResult("")
         wv.evaluateJavascript(PageInspector.replJs(expression)) { raw -> onResult(decodeJsStringPayload(raw)) }
     }
+
+    // -----------------------------------------------------------------------
+    // Multimodal AI attachment (contract §6)
+    // -----------------------------------------------------------------------
+
+    /**
+     * Sends a prompt with one attached file or image through the same BYOK
+     * gate as sendAiChat. Runs on the background executor; result on main.
+     */
+    fun sendAiChatWithAttachment(
+        prompt: String,
+        mimeType: String,
+        bytes: ByteArray,
+        onResult: (String) -> Unit
+    ) {
+        val clean = prompt.trim().ifEmpty { "Describe this attachment." }
+        bgExecutor.execute {
+            val reply = M1caAiEngine.callProviderWithAttachment(clean, mimeType, bytes, null, config)
+            mainHandler.post { onResult(reply.orEmpty()) }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // DevTools-grade inspect (CDP over the WebView devtools socket)
+    // -----------------------------------------------------------------------
+
+    /** Opens the CDP channel. Call when the inspect surface becomes visible. */
+    fun enableDevTools(): Boolean = DevToolsBridge.enable()
+
+    /** Closes the channel and turns debugging off again. Call when the panel closes. */
+    fun disableDevTools() = DevToolsBridge.disable()
+
+    fun devToolsDomTree(maxDepth: Int = 4): String? = DevToolsBridge.domTree(maxDepth)
+
+    fun devToolsComputedStyle(nodeId: Int): String? = DevToolsBridge.computedStyle(nodeId)
+
+    fun devToolsEvaluate(expression: String): String? = DevToolsBridge.evaluate(expression)
+
+    fun devToolsNetworkCookies(): String? = DevToolsBridge.networkCookies()
 
     /** evaluateJavascript hands back a JSON-encoded string literal; unwrap it. */
     private fun decodeJsStringPayload(raw: String?): String {
