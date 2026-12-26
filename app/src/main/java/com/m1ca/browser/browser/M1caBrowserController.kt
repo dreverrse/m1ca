@@ -62,6 +62,7 @@ import com.m1ca.browser.privacy.AntiFingerprint
 import com.m1ca.browser.privacy.AuditLog
 import com.m1ca.browser.privacy.CosmeticFilter
 import com.m1ca.browser.privacy.DevToolsBridge
+import com.m1ca.browser.privacy.DnsProbe
 import com.m1ca.browser.privacy.PageDryRun
 import com.m1ca.browser.privacy.PageInspector
 import com.m1ca.browser.privacy.PopupShield
@@ -1392,7 +1393,25 @@ class M1caBrowserController(
                 return
             }
             if (failedUrl.startsWith("http://", true) || failedUrl.startsWith("https://", true)) {
+                val failedHost = AdBlockEngine.extractHost(failedUrl).orEmpty()
                 view.loadDataWithBaseURL(UrlResolver.HOME_URL, buildNetworkErrorHtml(failedUrl, reason), "text/html", "UTF-8", null)
+                // ERR_CONNECTION_CLOSED on a blocked domain is usually DNS hijack, not a dead
+                // server. Probe with DoH; when the answers disagree, say so instead of leaving
+                // the generic "site unavailable" page.
+                if (failedHost.isNotEmpty()) {
+                    bgExecutor.execute {
+                        val verdict = DnsProbe.probe(failedHost)
+                        if (verdict.hijacked) {
+                            mainHandler.post {
+                                view.loadDataWithBaseURL(
+                                    UrlResolver.HOME_URL,
+                                    buildDnsBlockedHtml(failedHost, verdict.systemIps, verdict.dohIps),
+                                    "text/html", "UTF-8", null
+                                )
+                            }
+                        }
+                    }
+                }
                 return
             }
             super.onReceivedError(view, request, error)
@@ -1475,6 +1494,43 @@ class M1caBrowserController(
                 <div class="url">$safeUrl</div>
                 <a class="btn" href="$proceedHref">Continue anyway (this session only)</a>
                 <a class="ghost" href="m1ca-back://">Go back</a>
+              </div>
+            </body></html>
+        """.trimIndent()
+    }
+
+    private fun buildDnsBlockedHtml(host: String, systemIps: List<String>, dohIps: List<String>): String {
+        fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        val safeHost = esc(host)
+        val sys = esc(systemIps.joinToString(", ").ifEmpty { "—" })
+        val real = esc(dohIps.joinToString(", ").ifEmpty { "—" })
+        val retryHref = "m1ca-retry://$safeHost/"
+        val dark = config.appDarkMode
+        val bg = if (dark) "#000000" else "#F2F2F7"
+        val fg = if (dark) "#FFFFFF" else "#111111"
+        val sub = if (dark) "#8E8E93" else "#6E6E73"
+        val cardBg = if (dark) "#1C1C1E" else "#FFFFFF"
+        val urlBg = if (dark) "#2C2C2E" else "#F2F2F7"
+        val accent = if (dark) "#0A84FF" else "#007AFF"
+        return """
+            <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>
+              body{background:$bg;color:$fg;font-family:-apple-system,Roboto,sans-serif;padding:28px 18px;min-height:100vh;}
+              .card{max-width:420px;margin:24px auto;background:$cardBg;border:1px solid rgba(128,128,128,0.18);border-radius:18px;padding:22px;}
+              .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(255,149,0,0.16);color:#FF9500;font-size:11px;font-weight:700;margin-bottom:12px;}
+              h2{font-size:18px;margin:0 0 10px;} p{font-size:13px;color:$sub;line-height:1.55;}
+              .url{background:$urlBg;border-radius:10px;padding:10px;font-family:monospace;font-size:12px;color:$accent;word-break:break-all;margin:14px 0;}
+              code{background:$urlBg;border-radius:6px;padding:1px 5px;color:$fg;}
+              a.btn{display:block;text-align:center;text-decoration:none;padding:13px;border-radius:999px;font-weight:600;font-size:13px;margin-top:10px;background:$accent;color:#FFFFFF;}
+            </style></head><body>
+              <div class="card">
+                <div class="pill">DNS INTERCEPTED</div>
+                <h2>$safeHost resolves to the wrong address</h2>
+                <p>Your network's DNS handed back a blockpage instead of the real server, so the connection closed before TLS could start.</p>
+                <div class="url">system DNS → $sys
+DoH → $real</div>
+                <p>Fix: Settings → Network &amp; internet → Private DNS → hostname <code>dns.google</code> (or <code>one.one.one.one</code>), then try again.</p>
+                <a class="btn" href="$retryHref">Try again</a>
               </div>
             </body></html>
         """.trimIndent()
