@@ -55,10 +55,13 @@ import com.m1ca.browser.design.M1caColors
 import com.m1ca.browser.download.TurboDownloadManager
 import com.m1ca.browser.privacy.AdBlockEngine
 import com.m1ca.browser.privacy.AntiFingerprint
+import com.m1ca.browser.privacy.AuditLog
 import com.m1ca.browser.privacy.CosmeticFilter
 import com.m1ca.browser.privacy.PrivacyCleaner
 import com.m1ca.browser.privacy.PrivacyConfig
+import com.m1ca.browser.privacy.RequestGate
 import com.m1ca.browser.privacy.SearchEngine
+import com.m1ca.browser.privacy.SessionSandbox
 import com.m1ca.browser.privacy.UrlResolver
 import com.m1ca.browser.privacy.UrlSanitizer
 import com.m1ca.browser.privacy.WebViewHardener
@@ -213,7 +216,9 @@ class M1caBrowserController(
         context = context,
         store = downloadStore,
         getThreadCount = { config.downloadThreads },
-        onToast = onToast
+        onToast = onToast,
+        configProvider = { config },
+        adBlockProvider = { adBlockEngine }
     )
 
     // Library stores
@@ -765,8 +770,32 @@ class M1caBrowserController(
         splitSecondaryTab?.let { applyTabSettings(it) }
         onAntiScreenshotToggle(config.antiScreenshot)
         configRevision++
+        armIdleWipe()
         if (reloadActive) reloadActiveTab()
     }
+
+    /** Re-arms (or disarms) the idle wipe timer from the current config. */
+    fun armIdleWipe() {
+        val minutes = config.idleWipeMinutes
+        if (minutes <= 0) {
+            SessionSandbox.disarmIdleWipe()
+            return
+        }
+        val level = when (config.wipeLevel) {
+            0 -> SessionSandbox.WipeLevel.LIGHT
+            2 -> SessionSandbox.WipeLevel.DEEP
+            else -> SessionSandbox.WipeLevel.STANDARD
+        }
+        SessionSandbox.armIdleWipe(context, minutes, level) {
+            mainHandler.post { onToast("Idle wipe ran — session cleared") }
+        }
+    }
+
+    /** Plain-text audit trail of this session's privacy decisions. */
+    fun sessionAuditExport(): String = AuditLog.exportText()
+
+    /** "blocked=N allowed=N upgraded=N" style summary for the stats surface. */
+    fun sessionAuditSummary(): String = AuditLog.summary().entries.joinToString(", ") { "${it.key}=${it.value}" }
 
     fun bumpConfigRevision() {
         configRevision++
@@ -892,11 +921,12 @@ class M1caBrowserController(
         disableZapMode()
         closeFindInPage()
         val allViews = tabs.map { it.webView } + listOfNotNull(splitSecondaryTab?.webView)
-        PrivacyCleaner.shredAll(context, allViews)
+        SessionSandbox.wipeDeep(context, allViews)
         config.clearSessionOverrides()
         sessionAdsBlocked = 0
         sessionParamsStripped = 0
         sessionHttpsUpgrades = 0
+        adBlockEngine.resetSessionCounters()
         ephemeralHistory.clear()
         activePageSnapshot = null
         activePageSummary = null
@@ -917,7 +947,7 @@ class M1caBrowserController(
         tts = null
         exitFullscreenVideo()
         val allViews = tabs.map { it.webView } + listOfNotNull(splitSecondaryTab?.webView)
-        PrivacyCleaner.shredAll(context, allViews)
+        SessionSandbox.wipeDeep(context, allViews)
         config.clearSessionOverrides()
         tabs.forEach { it.destroy() }
         tabs.clear()
@@ -940,30 +970,50 @@ class M1caBrowserController(
 
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             val uri = request.url ?: return null
-            val scheme = uri.scheme?.lowercase(Locale.ROOT).orEmpty()
-            val reqHost = uri.host?.lowercase(Locale.ROOT).orEmpty()
-
-            if (config.adBlockEnabled && adBlockEngine.isBlockedUri(uri, tab.currentHost)) {
-                mainHandler.post {
-                    tab.blockedCount++
-                    sessionAdsBlocked++
-                    if (reqHost.isNotEmpty() && reqHost !in tab.blockedHosts && tab.blockedHosts.size < 40) {
-                        tab.blockedHosts.add(reqHost)
-                    }
-                }
-                return adBlockEngine.emptyBlockedResponse()
+            val rawUrl = uri.toString()
+            val kind = if (request.isForMainFrame) {
+                RequestGate.RequestKind.MAIN_FRAME
+            } else {
+                RequestGate.RequestKind.SUBRESOURCE
             }
 
-            if (config.httpsOnly && !request.isForMainFrame && scheme == "http") {
-                if (reqHost.isNotEmpty() && !UrlResolver.isLocalHost(reqHost) && reqHost !in config.sessionAllowedHttpHosts) {
-                    mainHandler.post {
-                        tab.blockedCount++
-                        sessionAdsBlocked++
+            // One decision point for every network request the WebView issues.
+            val decision = RequestGate.decide(
+                url = rawUrl,
+                kind = kind,
+                config = config,
+                adBlockEngine = adBlockEngine,
+                pageHost = tab.currentHost
+            )
+            AuditLog.recordGateDecision(uri.host.orEmpty(), kind, decision)
+
+            return when (decision) {
+                is RequestGate.Decision.Allow -> super.shouldInterceptRequest(view, request)
+                is RequestGate.Decision.Upgrade -> {
+                    sessionHttpsUpgrades++
+                    tab.pendingHttpFallbackUrl = rawUrl
+                    mainHandler.post { view.loadUrl(decision.url, decision.headers) }
+                    RequestGate.blockedResponse(RequestGate.Reason.CLEARTEXT_UPGRADED, "")
+                }
+                is RequestGate.Decision.Block -> {
+                    if (decision.reason == RequestGate.Reason.BLOCKED_BY_LIST) {
+                        mainHandler.post {
+                            tab.blockedCount++
+                            sessionAdsBlocked++
+                            val reqHost = uri.host?.lowercase(Locale.ROOT).orEmpty()
+                            if (reqHost.isNotEmpty() && reqHost !in tab.blockedHosts && tab.blockedHosts.size < 40) {
+                                tab.blockedHosts.add(reqHost)
+                            }
+                        }
                     }
-                    return adBlockEngine.emptyBlockedResponse()
+                    RequestGate.blockedResponse(decision.reason, decision.detail)
+                }
+                is RequestGate.Decision.NeedsConsent -> {
+                    // Main-frame cleartext: show the warning page the controller already builds.
+                    tab.pendingHttpFallbackUrl = decision.targetUrl
+                    RequestGate.blockedResponse(RequestGate.Reason.CLEARTEXT_BLOCKED, decision.host)
                 }
             }
-            return super.shouldInterceptRequest(view, request)
         }
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -1069,7 +1119,10 @@ class M1caBrowserController(
 
                 if (config.javaScriptEnabled) {
                     if (config.adBlockEnabled && config.cosmeticFilterEnabled) {
-                        view.evaluateJavascript(CosmeticFilter.INJECTION_JS, null)
+                        view.evaluateJavascript(
+                            CosmeticFilter.injectionJsForHost(tab.currentHost, adBlockEngine.cosmeticRulesBlob()),
+                            null
+                        )
                     }
                     if (config.smartWebDarkMode) {
                         view.evaluateJavascript(CosmeticFilter.SMART_DARK_ENABLE_JS, null)

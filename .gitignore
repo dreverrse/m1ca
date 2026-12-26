@@ -10,3 +10,8 @@
 .cxx/
 *.keystore
 *.jks
+
+# Rust build output — the .so is produced by CI before the Gradle step
+/rust/m1ca-core/target/
+# Native libs are generated, not committed: cargo build --release --features jni-bridge
+/app/src/main/jniLibs/

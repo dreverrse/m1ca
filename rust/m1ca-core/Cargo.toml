@@ -1,14 +1,22 @@
 [package]
 name = "m1ca_core"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 
 [lib]
 name = "m1ca_core"
 crate-type = ["cdylib", "rlib"]
 
+# jni is only needed for the Android .so. Keeping it out of the default feature
+# set lets `cargo test` run on any host toolchain (including PRoot/termux hosts
+# whose glibc linker is incomplete) while CI builds the full JNI surface with
+# --features jni-bridge.
+[features]
+default = []
+jni-bridge = ["jni"]
+
 [dependencies]
-jni = "0.21"
+jni = { version = "0.21", optional = true }
 
 [profile.release]
 opt-level = "z"

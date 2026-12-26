@@ -11,10 +11,42 @@ object AntiFingerprint {
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
     @Volatile
-    private var sessionNoiseSeed: Int = SecureRandom().nextInt(3) + 1
+    private var sessionNoiseSeed: Int = SecureRandom().nextInt(255) + 1
+
+    /**
+     * Per-session core count drawn from the realistic Android distribution rather
+     * than pinned to 4. A constant value across every install is itself a
+     * fingerprint — the cluster "all m1ca users have 4 cores" is trivial to spot.
+     */
+    @Volatile
+    private var spoofedCores: Int = pickCores()
+
+    @Volatile
+    private var spoofedMemory: Int = pickMemory()
+
+    private fun pickCores(): Int {
+        val rnd = SecureRandom().nextInt(100)
+        return when {
+            rnd < 35 -> 8
+            rnd < 70 -> 6
+            rnd < 92 -> 4
+            else -> 2
+        }
+    }
+
+    private fun pickMemory(): Int {
+        val rnd = SecureRandom().nextInt(100)
+        return when {
+            rnd < 40 -> 8
+            rnd < 85 -> 4
+            else -> 2
+        }
+    }
 
     fun rotateSessionSeed() {
-        sessionNoiseSeed = SecureRandom().nextInt(3) + 1
+        sessionNoiseSeed = SecureRandom().nextInt(255) + 1
+        spoofedCores = pickCores()
+        spoofedMemory = pickMemory()
     }
 
     fun privacyHeaders(httpsOnly: Boolean): Map<String, String> {
@@ -28,7 +60,9 @@ object AntiFingerprint {
     fun buildShieldScript(antiFingerprint: Boolean, blockPopups: Boolean): String {
         if (!antiFingerprint && !blockPopups) return ""
         val seed = sessionNoiseSeed
-        val sb = StringBuilder(1600)
+        val cores = spoofedCores
+        val memory = spoofedMemory
+        val sb = StringBuilder(1800)
         sb.append("(function(){'use strict';if(window.__m1caShield)return;window.__m1caShield=true;")
         if (antiFingerprint) {
             sb.append(
@@ -37,8 +71,8 @@ object AntiFingerprint {
                   var def=function(o,p,v){try{Object.defineProperty(o,p,{get:function(){return v;},configurable:true});}catch(e){}};
                   def(navigator,'doNotTrack','1');
                   def(navigator,'globalPrivacyControl',true);
-                  def(navigator,'hardwareConcurrency',4);
-                  def(navigator,'deviceMemory',4);
+                  def(navigator,'hardwareConcurrency',$cores);
+                  def(navigator,'deviceMemory',$memory);
                   def(navigator,'webdriver',false);
                   if(navigator.getBattery){navigator.getBattery=function(){return Promise.reject(new Error('Blocked'));};}
                   if(navigator.sendBeacon){navigator.sendBeacon=function(){return true;};}
@@ -46,7 +80,10 @@ object AntiFingerprint {
                   if('RTCPeerConnection' in window){window.RTCPeerConnection=blockRtc;}
                   if('webkitRTCPeerConnection' in window){window.webkitRTCPeerConnection=blockRtc;}
                   if('mozRTCPeerConnection' in window){window.mozRTCPeerConnection=blockRtc;}
-                  var noise=$seed;
+                  var baseNoise=$seed;
+                  var originSalt=0;
+                  try{var o=(location.origin||'');for(var oi=0;oi<o.length;oi++){originSalt=(originSalt*31+o.charCodeAt(oi))|0;}}catch(e){}
+                  var noise=(baseNoise^(originSalt&255))||1;
                   var origGet=CanvasRenderingContext2D.prototype.getImageData;
                   CanvasRenderingContext2D.prototype.getImageData=function(x,y,w,h){
                     var img=origGet.apply(this,arguments);

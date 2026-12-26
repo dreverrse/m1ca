@@ -3,7 +3,10 @@ package com.m1ca.browser.ai
 import android.webkit.WebView
 import androidx.compose.runtime.Immutable
 import com.m1ca.browser.nativecore.M1caRustCore
+import com.m1ca.browser.privacy.AdBlockEngine
+import com.m1ca.browser.privacy.AuditLog
 import com.m1ca.browser.privacy.PrivacyConfig
+import com.m1ca.browser.privacy.RequestGate
 import com.m1ca.browser.privacy.SearchEngine
 import org.json.JSONArray
 import org.json.JSONObject
@@ -332,6 +335,32 @@ object M1caAiEngine {
         val endpoint = config.aiEndpointUrl.trim()
         val apiKey = config.aiApiKey.trim()
         if (endpoint.isEmpty() || apiKey.isEmpty() || !endpoint.startsWith("https://")) return null
+
+        // The key leaves the device only through a host the user vetted.
+        val host = AdBlockEngine.extractHost(endpoint.lowercase(Locale.ROOT)).orEmpty()
+        val confirmed = host in config.sessionConfirmedByokHosts
+        val gate = RequestGate.decide(
+            url = endpoint,
+            kind = RequestGate.RequestKind.BYOK,
+            config = config,
+            adBlockEngine = AdBlockEngine(),
+            byokHostConfirmed = confirmed
+        )
+        if (gate !is RequestGate.Decision.Allow) {
+            AuditLog.recordEvent(
+                host = host, kind = "BYOK", decision = "block",
+                reason = (gate as? RequestGate.Decision.Block)?.reason?.name ?: "HOST_NOT_ALLOWED",
+                detail = "endpoint not on the BYOK allowlist"
+            )
+            return null
+        }
+
+        // Local rate limit: a UI retry storm must not burn the user's quota.
+        if (!allowByokCall()) {
+            AuditLog.recordEvent(host, "BYOK", "block", "RATE_LIMITED", "min interval not elapsed")
+            return null
+        }
+
         return runCatching {
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -340,13 +369,15 @@ object M1caAiEngine {
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("Authorization", "Bearer $apiKey")
+                setRequestProperty("DNT", "1")
             }
-            val ctx = snapshot?.paragraphs?.take(4)?.joinToString("\n")?.take(1500).orEmpty()
+            val ctx = redactedContext(snapshot)
             val messages = JSONArray().apply {
-                put(JSONObject().put("role", "system").put("content", "You are m1ca AI, a fast privacy browser assistant. Active page: ${snapshot?.title ?: "None"}.\n$ctx"))
-                put(JSONObject().put("role", "user").put("content", prompt))
+                put(JSONObject().put("role", "system").put("content", "You are m1ca AI, a fast privacy browser assistant. Active page: ${redactText(snapshot?.title ?: "None", 200)}.\n$ctx"))
+                put(JSONObject().put("role", "user").put("content", redactText(prompt, 2000)))
             }
             val payload = JSONObject().put("model", config.aiModelName).put("messages", messages).put("max_tokens", 450).toString()
+            AuditLog.recordEvent(host, "BYOK", "allow", "ALLOWED", "${payload.length} chars sent")
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload) }
             if (conn.responseCode in 200..299) {
                 val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
@@ -354,6 +385,57 @@ object M1caAiEngine {
             } else null
         }.getOrNull()
     }
+
+    /**
+     * The exact payload that would be sent, redacted, for the confirmation surface.
+     * Showing what leaves the device is a feature: the user can see the context is
+     * trimmed and that query strings are gone before agreeing to send it.
+     */
+    fun buildByokPayloadPreview(prompt: String, snapshot: PageSnapshot?, config: PrivacyConfig): String {
+        val ctx = redactedContext(snapshot)
+        return "Endpoint: ${config.aiEndpointUrl.trim().ifBlank { "(none)" }}\n" +
+            "Model: ${config.aiModelName}\n" +
+            "Host: ${AdBlockEngine.extractHost(config.aiEndpointUrl.lowercase(Locale.ROOT)) ?: "(none)"}\n" +
+            "Host on allowlist: ${RequestGate.isByokHostAllowed(AdBlockEngine.extractHost(config.aiEndpointUrl.lowercase(Locale.ROOT)).orEmpty())}\n" +
+            "\n— system —\nActive page: ${redactText(snapshot?.title ?: "None", 200)}\n$ctx\n" +
+            "\n— user —\n${redactText(prompt, 2000)}"
+    }
+
+    /** Page context that is safe to transmit: no query strings, no tokens, capped length. */
+    fun redactedContext(snapshot: PageSnapshot?): String = snapshot?.paragraphs
+        ?.take(4)
+        ?.joinToString("\n") { redactText(it, 600) }
+        ?.take(1500)
+        .orEmpty()
+
+    /** Strips URL query strings and token-shaped substrings, then clips to [maxChars]. */
+    fun redactText(text: String, maxChars: Int): String {
+        var out = text
+        out = Regex("https?://[^\\s)\"']+").replace(out) { m ->
+            val raw = m.value.substringBefore('#').substringBefore('?')
+            raw
+        }
+        out = Regex("(?i)(bearer\\s+)[A-Za-z0-9._~+/=-]{8,}").replace(out, "$1[redacted]")
+        out = Regex("\\b[A-Za-z0-9_-]{32,}\\b").replace(out, "[token]")
+        return if (out.length > maxChars) out.take(maxChars) + "…" else out
+    }
+
+    @Volatile
+    private var lastByokCallAt: Long = 0L
+
+    private fun allowByokCall(): Boolean {
+        val now = System.currentTimeMillis()
+        return synchronized(this) {
+            if (now - lastByokCallAt < BYOK_MIN_INTERVAL_MS) {
+                false
+            } else {
+                lastByokCallAt = now
+                true
+            }
+        }
+    }
+
+    private const val BYOK_MIN_INTERVAL_MS = 1_200L
 
     fun buildResearchBrief(topic: String, primaryEngine: SearchEngine): ResearchBrief {
         val clean = topic.trim()

@@ -19,6 +19,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.m1ca.browser.data.DownloadRecord
 import com.m1ca.browser.data.DownloadStore
+import com.m1ca.browser.privacy.AdBlockEngine
+import com.m1ca.browser.privacy.AuditLog
+import com.m1ca.browser.privacy.PrivacyConfig
+import com.m1ca.browser.privacy.RequestGate
 import java.io.File
 import java.io.FileInputStream
 import java.io.RandomAccessFile
@@ -74,6 +78,12 @@ class TurboDownloadTask(
     internal val segments = mutableListOf<DownloadSegment>()
     internal var resolvedUrl: String = url
     internal var partFile: File? = null
+
+    /** Expected SHA-256 of the finished file, when the caller supplied one. */
+    internal var expectedSha256: String? = null
+    /** Verification outcome for the UI status line; null until the file lands. */
+    var checksumVerified: Boolean? = null
+    internal var retryAttempt: Int = 0
 }
 
 /**
@@ -86,7 +96,9 @@ class TurboDownloadManager(
     private val context: Context,
     private val store: DownloadStore,
     private val getThreadCount: () -> Int,
-    private val onToast: (String) -> Unit
+    private val onToast: (String) -> Unit,
+    private val configProvider: () -> PrivacyConfig? = { null },
+    private val adBlockProvider: () -> AdBlockEngine? = { null }
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val coordinatorExecutor = Executors.newCachedThreadPool()
@@ -122,12 +134,52 @@ class TurboDownloadManager(
         userAgent: String? = null,
         contentDisposition: String? = null,
         mimeType: String? = null,
-        expectedLength: Long = -1L
+        expectedLength: Long = -1L,
+        expectedSha256: String? = null
     ): TurboDownloadTask? {
         val cleanUrl = rawUrl.trim().let {
             if (it.startsWith("http://", true) || it.startsWith("https://", true)) it
             else if (it.contains(".")) "https://$it" else return null
         }
+
+        // Every download passes the gate. A cleartext download writes bytes that
+        // outlive the session, so it is refused outright rather than upgraded.
+        val cfg = configProvider()
+        val engine = adBlockProvider()
+        if (cfg != null && engine != null) {
+            when (val decision = RequestGate.decide(
+                url = cleanUrl,
+                kind = RequestGate.RequestKind.DOWNLOAD,
+                config = cfg,
+                adBlockEngine = engine
+            )) {
+                is RequestGate.Decision.Block -> {
+                    onToast(
+                        when (decision.reason) {
+                            RequestGate.Reason.CLEARTEXT_BLOCKED ->
+                                "Blocked: downloads must use HTTPS"
+                            RequestGate.Reason.BLOCKED_BY_LIST ->
+                                "Blocked: status list contains this host"
+                            else -> "Blocked by m1ca"
+                        }
+                    )
+                    AuditLog.recordEvent(
+                        AdBlockEngine.extractHost(cleanUrl.lowercase(Locale.ROOT)).orEmpty(),
+                        "DOWNLOAD", "block", decision.reason.name, decision.detail
+                    )
+                    return null
+                }
+                is RequestGate.Decision.Upgrade -> Unit // downloads never get here
+                is RequestGate.Decision.NeedsConsent, is RequestGate.Decision.Allow -> Unit
+            }
+        }
+
+        val requiresChecksum = cfg?.requireDownloadChecksum == true
+        if (requiresChecksum && expectedSha256.isNullOrBlank()) {
+            onToast("Checksum required for downloads — refusing this file")
+            return null
+        }
+
         val guessedName = sanitizeFileName(URLUtil.guessFileName(cleanUrl, contentDisposition, mimeType))
         val task = TurboDownloadTask(
             url = cleanUrl,
@@ -139,6 +191,7 @@ class TurboDownloadManager(
             threadsUsed = getThreadCount().coerceIn(2, 8)
             partFile = File(partDir(), "$id.part")
         }
+        task.expectedSha256 = expectedSha256?.trim()?.takeIf { it.isNotEmpty() }
 
         mainHandler.post {
             tasks.add(0, task)
@@ -278,6 +331,24 @@ class TurboDownloadManager(
                     return@execute
                 }
 
+                // Verify before the bytes reach public storage: a corrupt or swapped
+                // payload must never be written where another app can open it.
+                val expected = task.expectedSha256
+                if (!expected.isNullOrBlank()) {
+                    val actual = sha256Of(partFile)
+                    if (actual == null || !actual.equals(expected, ignoreCase = true)) {
+                        task.checksumVerified = false
+                        runCatching { partFile.delete() }
+                        mainHandler.post {
+                            task.state = TurboDownloadState.FAILED
+                            task.speedBytesPerSec = 0L
+                            task.statusNote = "Checksum mismatch — file discarded"
+                        }
+                        return@execute
+                    }
+                    task.checksumVerified = true
+                }
+
                 val savedUri = publishToPublicDownloads(partFile, task.fileName, task.mimeType)
                 runCatching { partFile.delete() }
 
@@ -394,8 +465,19 @@ class TurboDownloadManager(
     }
 
     private fun downloadSingleStream(task: TurboDownloadTask, partFile: File): Boolean {
-        val conn = openConnection(task.resolvedUrl, task.userAgent)
-        val code = conn.responseCode
+        var attempt = 0
+        var conn = openConnection(task.resolvedUrl, task.userAgent)
+        var code = conn.responseCode
+        // 429/503 mean "come back later", not "give up": back off and retry a few times.
+        while (code == 429 || code == 503) {
+            conn.disconnect()
+            if (attempt >= MAX_THROTTLE_RETRIES || task.pausedFlag.get() || task.cancelledFlag.get()) return false
+            Thread.sleep(throttleDelayMs(attempt))
+            attempt++
+            task.retryAttempt = attempt
+            conn = openConnection(task.resolvedUrl, task.userAgent)
+            code = conn.responseCode
+        }
         if (code !in 200..299) {
             conn.disconnect()
             return false
@@ -553,6 +635,29 @@ class TurboDownloadManager(
 
     private fun partDir(): File = File(context.cacheDir, "m1ca_turbo_dl").apply { mkdirs() }
 
+    /** SHA-256 of a finished file, or null if it cannot be read. */
+    private fun sha256Of(file: File): String? = runCatching {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buf)
+                if (read <= 0) break
+                digest.update(buf, 0, read)
+            }
+        }
+        val bytes = digest.digest()
+        val sb = StringBuilder(bytes.size * 2)
+        for (b in bytes) sb.append("%02x".format(b))
+        sb.toString()
+    }.getOrNull()
+
+    private fun throttleDelayMs(attempt: Int): Long {
+        // 1s, 2s, 4s, 8s — capped.
+        val base = 1_000L shl attempt.coerceIn(0, 4)
+        return base.coerceAtMost(15_000L)
+    }
+
     private fun sanitizeFileName(raw: String): String {
         val cleaned = raw.replace(Regex("[^a-zA-Z0-9._ -]"), "_").trim()
         return cleaned.ifBlank { "m1ca_download_${System.currentTimeMillis()}" }
@@ -560,6 +665,7 @@ class TurboDownloadManager(
 
     companion object {
         const val MIN_MULTI_THREAD_BYTES = 256L * 1024L
+        private const val MAX_THROTTLE_RETRIES = 3
 
         fun computeSegments(totalBytes: Long, threadCount: Int): List<DownloadSegment> {
             val count = threadCount.coerceIn(1, 8)

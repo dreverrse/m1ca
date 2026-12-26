@@ -1,8 +1,10 @@
 package com.m1ca.browser.privacy
 
+import com.m1ca.browser.nativecore.M1caRustCore
+
 object CosmeticFilter {
 
-    private const val CSS_RULES =
+    const val CSS_RULES =
         "ins.adsbygoogle,.adsbygoogle,[id^=\"google_ads_iframe\"],[id^=\"div-gpt-ad\"]," +
             "[class*=\"ad-banner\"],[class*=\"ad-container\"],[class*=\"sponsored-ad\"]," +
             "[data-ad-slot],[data-ad-client],iframe[src*=\"doubleclick.net\"]," +
@@ -22,6 +24,33 @@ object CosmeticFilter {
           (document.head || document.documentElement).appendChild(style);
         })();
     """.trimIndent()
+
+    /**
+     * Builds the per-host injection. Rule matching happens in Rust over the site's
+     * own rules; the Kotlin CSS_RULES block is the fallback when the native engine
+     * is unavailable or the host has no specific rules.
+     */
+    fun injectionJsForHost(host: String?, rulesBlob: String): String {
+        val css = cssForHost(host, rulesBlob)
+        return """
+            (function(){
+              if(document.getElementById('__m1ca_cosmetic')) return;
+              var style = document.createElement('style');
+              style.id = '__m1ca_cosmetic';
+              style.textContent = ${quoteJs(css)};
+              (document.head || document.documentElement).appendChild(style);
+            })();
+        """.trimIndent()
+    }
+
+    fun cssForHost(host: String?, rulesBlob: String): String {
+        if (!host.isNullOrBlank()) {
+            val native = M1caRustCore.cosmeticCss(host, rulesBlob)
+            if (!native.isNullOrBlank()) return native
+        }
+        return "$CSS_RULES{display:none!important;visibility:hidden!important;height:0!important;" +
+            "min-height:0!important;max-height:0!important;overflow:hidden!important;pointer-events:none!important;}"
+    }
 
     /**
      * Smart Web Dark Mode: gently darkens bright white webpages while preserving photos & videos.

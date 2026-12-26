@@ -12,18 +12,56 @@ import java.io.File
 import java.io.InputStreamReader
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
+/**
+ * Ad and tracker blocking engine.
+ *
+ * A resident compiled blocklist lives in Rust behind a handle: the rule set is
+ * parsed once into a reverse-label trie and then matched in O(labels) per host,
+ * independent of rule count. The Kotlin path stays as a fallback for the JVM
+ * unit tests and for devices where the .so failed to load.
+ *
+ * Rule syntaxes accepted:
+ *   hosts   — "domain", "0.0.0.0 domain", "127.0.0.1 domain", '#' comments
+ *   abp     — "||domain^", "||domain^$third-party", "@@||domain^" allowlist,
+ *             "domain##selector" cosmetic rules (passed on to CosmeticFilter)
+ *
+ * Custom user rules always win over the bundled list, and an allowlist entry wins
+ * over a block rule at the same specificity.
+ */
 class AdBlockEngine {
 
     private val builtInDomains: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val customBlocked: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val customAllowed: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     @Volatile
     private var rulesFile: File? = null
+
+    /** Resident native trie handle; 0 when the native engine is unavailable. */
+    @Volatile
+    private var nativeHandle: Int = 0
+
     @Volatile
     private var builtInBlob: String = ""
+
     @Volatile
     private var loaded: Boolean = false
+
+    @Volatile
+    private var ruleFormat: String = "hosts"
+
+    @Volatile
+    private var blocklistVersion: String = "bundled"
+
+    /** Per-rule hit counters for pruning and the "why was this blocked" surface. */
+    private val hits: ConcurrentHashMap<String, AtomicInteger> = ConcurrentHashMap()
+    private val counterCap = 4096
+
+    // -----------------------------------------------------------------------
+    // Loading
+    // -----------------------------------------------------------------------
 
     fun loadFromAssets(context: Context, assetName: String = "blocklist_domains.txt") {
         if (loaded) return
@@ -47,20 +85,99 @@ class AdBlockEngine {
         loadPersistedCustomRules()
     }
 
+    /**
+     * Compiles a rules blob into the resident engine.
+     * A second load replaces the resident trie instead of leaking the old handle.
+     */
     fun loadFromLines(lines: Sequence<String>) {
-        val sb = StringBuilder(4096)
-        lines.forEach { raw ->
-            val line = raw.trim().lowercase(Locale.ROOT)
-            if (line.isNotEmpty() && !line.startsWith("#")) {
-                builtInDomains.add(line)
-                sb.append(line).append('\n')
-            }
+        val text = lines.joinToString("\n")
+        val format = detectFormat(text)
+        val sb = StringBuilder(text.length)
+        text.lineSequence().forEach { raw ->
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#") || line.startsWith("!")) return@forEach
+            val host = hostOfRuleLine(line, format) ?: return@forEach
+            builtInDomains.add(host)
+            sb.append(line).append('\n')
         }
         builtInBlob = sb.toString()
+        ruleFormat = format
         loaded = true
+        installNative()
+    }
+
+    /** Compiles the resident native trie from [builtInBlob]; releases the previous handle. */
+    private fun installNative() {
+        if (!M1caRustCore.isRustLoaded) return
+        val blob = builtInBlob
+        if (blob.isBlank()) return
+        val fresh = M1caRustCore.blocklistCreate(blob, ruleFormat) ?: return
+        val previous = nativeHandle
+        nativeHandle = fresh
+        if (previous > 0 && previous != fresh) {
+            runCatching { M1caRustCore.blocklistRelease(previous) }
+        }
+    }
+
+    /** Atomically swaps the blocklist contents. Used by BlocklistUpdater after verification. */
+    fun replaceRules(newBlob: String, formatHint: String? = null, version: String = "bundled"): Boolean {
+        val fmt = formatHint ?: detectFormat(newBlob)
+        val handle = nativeHandle
+        if (handle > 0 && M1caRustCore.blocklistReplace(handle, newBlob, fmt)) {
+            builtInBlob = newBlob
+            ruleFormat = fmt
+            blocklistVersion = version
+            rebuildIndex(newBlob, fmt)
+            return true
+        }
+        builtInDomains.clear()
+        loadFromLines(newBlob.lineSequence())
+        blocklistVersion = version
+        return true
+    }
+
+    private fun rebuildIndex(blob: String, format: String) {
+        builtInDomains.clear()
+        blob.lineSequence().forEach { raw ->
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#") || line.startsWith("!")) return@forEach
+            hostOfRuleLine(line, format)?.let { builtInDomains.add(it) }
+        }
     }
 
     fun builtInCount(): Int = builtInDomains.size
+
+    fun ruleFormatLabel(): String = ruleFormat
+
+    fun blocklistVersionLabel(): String = blocklistVersion
+
+    /** Snapshot for the settings screen and the session audit. */
+    fun stats(): RuleStats {
+        val native = if (nativeHandle > 0) M1caRustCore.blocklistStats(nativeHandle) else null
+        return RuleStats(
+            bundledTotal = builtInCount(),
+            bundledBlocked = native?.blocked ?: builtInDomains.size,
+            bundledAllowed = native?.allowed ?: 0,
+            customBlocked = customBlocked.size,
+            customAllowed = customAllowed.size,
+            nativeEngine = nativeHandle > 0,
+            format = ruleFormat
+        )
+    }
+
+    data class RuleStats(
+        val bundledTotal: Int,
+        val bundledBlocked: Int,
+        val bundledAllowed: Int,
+        val customBlocked: Int,
+        val customAllowed: Int,
+        val nativeEngine: Boolean,
+        val format: String
+    )
+
+    // -----------------------------------------------------------------------
+    // Custom rules
+    // -----------------------------------------------------------------------
 
     fun addCustomBlock(domain: String) {
         val clean = normalizeDomain(domain)
@@ -115,6 +232,7 @@ class AdBlockEngine {
                     if (d.isNotEmpty()) customAllowed.add(d)
                 }
             }
+            root.optString("version", "").takeIf { it.isNotBlank() }?.let { blocklistVersion = it }
         }
     }
 
@@ -124,10 +242,15 @@ class AdBlockEngine {
             val obj = JSONObject()
             obj.put("blocked", JSONArray(customBlocked.sorted()))
             obj.put("allowed", JSONArray(customAllowed.sorted()))
+            obj.put("version", blocklistVersion)
             f.parentFile?.mkdirs()
             f.writeText(obj.toString(), Charsets.UTF_8)
         }
     }
+
+    // -----------------------------------------------------------------------
+    // Matching
+    // -----------------------------------------------------------------------
 
     fun isBlocked(requestUrl: String, pageHost: String? = null): Boolean {
         if (requestUrl.isBlank()) return false
@@ -135,22 +258,74 @@ class AdBlockEngine {
         if (lowerUrl.startsWith("data:") || lowerUrl.startsWith("about:") || lowerUrl.startsWith("blob:")) return false
 
         val host = extractHost(lowerUrl) ?: return false
+        val cleanPageHost = pageHost?.lowercase(Locale.ROOT)
+
+        // 1. User allowlist beats everything, including the bundled list.
         if (isHostInSet(host, customAllowed)) return false
-        if (pageHost != null && isHostInSet(pageHost.lowercase(Locale.ROOT), customAllowed)) return false
+        if (cleanPageHost != null && isHostInSet(cleanPageHost, customAllowed)) return false
 
-        if (isHostInSet(host, customBlocked)) return true
+        // 2. User blocklist.
+        if (isHostInSet(host, customBlocked)) {
+            recordHit(host)
+            return true
+        }
 
-        val rustHit = if (builtInBlob.isNotEmpty()) M1caRustCore.matchBlockedDomain(host, builtInBlob) else null
-        if (rustHit == true || (rustHit == null && isHostInSet(host, builtInDomains))) return true
+        // 3. Resident native trie (handles ABP @@ allowlist internally).
+        if (nativeHandle > 0) {
+            val nativeHit = M1caRustCore.blocklistMatches(nativeHandle, host)
+            if (nativeHit == true) {
+                recordHit(host)
+                return true
+            }
+            if (nativeHit == false) {
+                // Native is authoritative for the bundled list; heuristics still apply.
+                if (matchesHeuristic(host, lowerUrl, cleanPageHost)) {
+                    recordHit(host)
+                    return true
+                }
+                return false
+            }
+        }
 
-        if (AD_HOST_PREFIXES.any { host.startsWith(it) }) return true
+        // 4. Kotlin fallback for the bundled list.
+        if (isHostInSet(host, builtInDomains)) {
+            recordHit(host)
+            return true
+        }
 
-        val isThirdParty = pageHost != null && !isSameSite(host, pageHost.lowercase(Locale.ROOT))
-        if (isThirdParty && THIRD_PARTY_URL_PATTERNS.any { lowerUrl.contains(it) }) return true
-        if (HIGH_CONFIDENCE_PATH_PATTERNS.any { lowerUrl.contains(it) }) return true
-
+        // 5. Structural heuristics: host prefixes and well-known tracking paths.
+        if (matchesHeuristic(host, lowerUrl, cleanPageHost)) {
+            recordHit(host)
+            return true
+        }
         return false
     }
+
+    private fun matchesHeuristic(host: String, lowerUrl: String, cleanPageHost: String?): Boolean {
+        if (AD_HOST_PREFIXES.any { host.startsWith(it) }) return true
+
+        val isThirdParty = cleanPageHost != null && !isSameSite(host, cleanPageHost)
+        if (isThirdParty && THIRD_PARTY_URL_PATTERNS.any { lowerUrl.contains(it) }) return true
+        if (HIGH_CONFIDENCE_PATH_PATTERNS.any { lowerUrl.contains(it) }) return true
+        return false
+    }
+
+    private fun recordHit(host: String) {
+        if (hits.size >= counterCap) return
+        hits.computeIfAbsent(host) { AtomicInteger(0) }.incrementAndGet()
+    }
+
+    /** Most-hit hosts in this session, for the audit export and rule pruning. */
+    fun topHitHosts(limit: Int = 20): List<Pair<String, Int>> =
+        hits.entries
+            .sortedByDescending { it.value.get() }
+            .take(limit)
+            .map { it.key to it.value.get() }
+
+    /** Bytes saved estimate: each blocked request is assumed to be a fixed mean size. */
+    fun estimatedBytesSaved(): Long = hits.values.sumOf { it.get().toLong() } * AVG_BLOCKED_RESPONSE_BYTES
+
+    fun resetSessionCounters() = hits.clear()
 
     fun isBlockedUri(uri: Uri?, pageHost: String? = null): Boolean =
         uri != null && isBlocked(uri.toString(), pageHost)
@@ -163,6 +338,14 @@ class AdBlockEngine {
         mapOf("X-M1ca-Blocked" to "1"),
         ByteArrayInputStream(ByteArray(0))
     )
+
+    /** Cosmetic rules (domain##selector) carried inside an ABP blob, for CosmeticFilter. */
+    fun cosmeticRulesBlob(): String =
+        builtInBlob.lineSequence().filter { it.contains("##") }.joinToString("\n")
+
+    // -----------------------------------------------------------------------
+    // Internals
+    // -----------------------------------------------------------------------
 
     private fun normalizeDomain(raw: String): String {
         val trimmed = raw.trim().lowercase(Locale.ROOT)
@@ -194,6 +377,9 @@ class AdBlockEngine {
     }
 
     companion object {
+        /** Conservative mean size of a blocked ad/tracking response. */
+        private const val AVG_BLOCKED_RESPONSE_BYTES = 14_000L
+
         private val SECOND_LEVEL_TLDS = setOf("co", "com", "net", "org", "go", "ac", "or", "web", "sch", "id")
 
         private val AD_HOST_PREFIXES = listOf(
@@ -214,6 +400,39 @@ class AdBlockEngine {
             "/gpt.js", "/pubads_impl", "/analytics.js", "/ga.js", "/hotjar-",
             "/clarity.js", "/matomo.js", "/piwik.js", "/fingerprint2", "/fp.min.js"
         )
+
+        /** True when the blob uses ABP syntax rather than plain hosts lines. */
+        fun detectFormat(blob: String): String {
+            if (blob.contains("||") || blob.contains("@@") || blob.contains("^$") || blob.contains("##")) return "abp"
+            return "hosts"
+        }
+
+        /**
+         * Extracts the host a rule line refers to, or null when the line is not a
+         * host rule (cosmetic, regex, exception-of-exception).
+         */
+        fun hostOfRuleLine(line: String, format: String): String? {
+            val body = line.split('$').first().trim()
+            if (body.isEmpty()) return null
+            if (body.contains("##") || body.contains("#@#") || body.contains("#?#")) return null
+            if (body.startsWith('/') && body.endsWith('/')) return null
+
+            val afterAllow = body.removePrefix("@@")
+            val afterAnchor = afterAllow.removePrefix("||")
+            if (afterAnchor.isEmpty()) return null
+
+            return if (format == "abp") {
+                val end = afterAnchor.indexOfAny(charArrayOf('^', '/', '|', '*'))
+                val hostPart = if (end >= 0) afterAnchor.substring(0, end) else afterAnchor
+                hostPart.trim().trimStart('*', '.').lowercase(Locale.ROOT).ifEmpty { null }
+            } else {
+                // hosts: "0.0.0.0 domain" or "domain"
+                val parts = body.split(Regex("\\s+"))
+                val first = parts.firstOrNull() ?: return null
+                val domain = if (first.matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}$"))) parts.getOrNull(1) else first
+                domain?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() && it != "localhost" }
+            }
+        }
 
         fun extractHost(url: String): String? {
             val schemeIdx = url.indexOf("://")

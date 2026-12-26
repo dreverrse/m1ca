@@ -1,6 +1,8 @@
 package com.m1ca.browser.data
 
 import androidx.compose.runtime.Immutable
+import com.m1ca.browser.nativecore.M1caRustCore
+import com.m1ca.browser.privacy.RequestGate
 import org.json.JSONObject
 import org.w3c.dom.Element
 import org.xml.sax.InputSource
@@ -154,6 +156,23 @@ object LiveFeedsEngine {
     }
 
     fun parseFeedXml(xml: String, sourceName: String, maxPerFeed: Int = 3): List<AiNewsItem> {
+        // Native parser first: rejects DOCTYPE outright, no entity expansion surface.
+        val native = M1caRustCore.parseFeed(xml, maxPerFeed)
+        if (!native.isNullOrEmpty()) {
+            return native.mapNotNull { (title, link, summary) ->
+                val cleanTitle = title.trim()
+                val cleanLink = link.trim()
+                if (cleanTitle.isEmpty() || !cleanLink.startsWith("http")) return@mapNotNull null
+                val cleanSummary = summary.trim().take(150).let { if (it.length >= 150) "$it…" else it }
+                AiNewsItem(
+                    title = cleanTitle,
+                    source = sourceName,
+                    url = cleanLink,
+                    summary = cleanSummary.ifEmpty { "Read full report privately inside m1ca." },
+                    tag = "AI News"
+                )
+            }
+        }
         return runCatching {
             val dbf = DocumentBuilderFactory.newInstance().apply {
                 isNamespaceAware = false
@@ -212,7 +231,10 @@ object LiveFeedsEngine {
     }
 
     private fun httpGet(urlStr: String): String? = runCatching {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+        // Feed and weather requests are app-originated: they must pass the same
+        // host allowlist and https-only rule as page traffic, not bypass it.
+        val allowed = RequestGate.guardFeed(urlStr) ?: return@runCatching null
+        val conn = (URL(allowed).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 5_000
             readTimeout = 7_000

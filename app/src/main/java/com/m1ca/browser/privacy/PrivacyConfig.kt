@@ -116,7 +116,29 @@ class PrivacyConfig(context: Context) {
         get() = prefs.getString("ai_model", "gpt-4o-mini").orEmpty()
         set(v) = prefs.edit().putString("ai_model", v.trim().ifEmpty { "gpt-4o-mini" }).apply()
 
+    /** Idle minutes before an automatic wipe; 0 disables. */
+    var idleWipeMinutes: Int
+        get() = prefs.getInt("idle_wipe_minutes", 0)
+        set(v) = prefs.edit().putInt("idle_wipe_minutes", v.coerceIn(0, 240)).apply()
+
+    /** SessionSandbox.WipeLevel ordinal used by the idle timer and the exit path. */
+    var wipeLevel: Int
+        get() = prefs.getInt("wipe_level", 1)
+        set(v) = prefs.edit().putInt("wipe_level", v.coerceIn(0, 2)).apply()
+
+    /** Downloads are only saved when a checksum was supplied and matched. */
+    var requireDownloadChecksum: Boolean
+        get() = prefs.getBoolean("dl_require_checksum", false)
+        set(v) = prefs.edit().putBoolean("dl_require_checksum", v).apply()
+
+    /**
+     * Hosts the user has explicitly approved for a BYOK endpoint this session.
+     * In memory only: a pasted endpoint must be re-confirmed after a restart.
+     */
+    val sessionConfirmedByokHosts: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     fun clearSessionOverrides() {
         sessionAllowedHttpHosts.clear()
+        sessionConfirmedByokHosts.clear()
     }
 }
