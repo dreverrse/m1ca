@@ -90,7 +90,11 @@ class DohDnsService : VpnService() {
         val output = FileOutputStream(pfd.fileDescriptor)
         val buf = ByteArray(32_767)
         while (!stopRequested) {
-            val n = runCatching { input.read(buf) }.getOrElse { break }
+            val n = try {
+                input.read(buf)
+            } catch (e: Exception) {
+                break
+            }
             if (n <= 0) continue
             runCatching { handlePacket(buf, n, output) }
         }
