@@ -307,6 +307,9 @@ class AdBlockEngine {
         val isThirdParty = cleanPageHost != null && !isSameSite(host, cleanPageHost)
         if (isThirdParty && THIRD_PARTY_URL_PATTERNS.any { lowerUrl.contains(it) }) return true
         if (HIGH_CONFIDENCE_PATH_PATTERNS.any { lowerUrl.contains(it) }) return true
+        // Streamer ad endpoints on the same host as the video (YouTube serves its
+        // pre-roll from youtube.com). Blocking by host is impossible there.
+        if (STREAM_AD_PATTERNS.any { lowerUrl.contains(it) }) return true
         return false
     }
 
@@ -426,6 +429,12 @@ class AdBlockEngine {
             "/gtag/js", "/gtm.js", "/fbevents.js", "/adsbygoogle.js", "/show_ads.js",
             "/gpt.js", "/pubads_impl", "/analytics.js", "/ga.js", "/hotjar-",
             "/clarity.js", "/matomo.js", "/piwik.js", "/fingerprint2", "/fp.min.js"
+        )
+
+        /** Same-origin ad endpoints used by YouTube and other streamers. */
+        private val STREAM_AD_PATTERNS = listOf(
+            "/pagead/ads", "/pagead/adview", "/api/stats/ads", "/get_midroll_info",
+            "/ptracking", "youtube.com/pagead", "/ads/manifest", "/adunit/video"
         )
 
         /** True when the blob uses ABP syntax rather than plain hosts lines. */

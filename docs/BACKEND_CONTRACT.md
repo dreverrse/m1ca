@@ -108,6 +108,7 @@ All of these are plain functions returning plain data; the UI only has to render
 | Per-tab identity | `TabIdentity.saltFor(tabId)`, `TabIdentity.switchTo(tabId)` | salt is already folded into canvas noise; jar swap happens in `selectTab` |
 | Inspect | `controller.activateInspectMode()`, `readInspectedElement { json }`, `inspectNetworkRows()`, `inspectConsole { json }`, `runConsoleExpression(e) { }` | element JSON: `tag,id,classes,width,height,top,left,position,display,zIndex,fontSize,color,background,text,src,path` |
 | Click-ad shield | `PopupShield.buildJs(blockPopups, pageHost)` (injected in `onPageFinished`) | counter in `window.__m1caPopupBlocked`, read by `PopupShield.READ_COUNT_JS` |
+| Stream ads | `StreamAdShield.buildJs(host)` (injected in `onPageFinished`) | YouTube: strips `adPlacements`/`playerAds` from `youtubei/v1/player` via fetch+XHR hooks, auto-skips, speeds/mutes the ad. Other streamers: skip-button click, HLS manifest ad-segment filtering. Counter in `window.__m1caAdBlocked`. |
 
 Notes the UI can rely on:
 

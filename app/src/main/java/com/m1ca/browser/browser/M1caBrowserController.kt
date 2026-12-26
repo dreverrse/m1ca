@@ -69,6 +69,7 @@ import com.m1ca.browser.privacy.PrivacyConfig
 import com.m1ca.browser.privacy.RequestGate
 import com.m1ca.browser.privacy.SearchEngine
 import com.m1ca.browser.privacy.SessionSandbox
+import com.m1ca.browser.privacy.StreamAdShield
 import com.m1ca.browser.privacy.TabIdentity
 import com.m1ca.browser.privacy.ThirdPartyMap
 import com.m1ca.browser.privacy.UrlResolver
@@ -1310,6 +1311,12 @@ class M1caBrowserController(
                     if (config.blockPopups) {
                         view.evaluateJavascript(PopupShield.buildJs(true, tab.currentHost), null)
                     }
+                    // YouTube in-stream ads are served from the same origin as the
+                    // video; the ad decision lives in the player response, so it has
+                    // to be stripped in-page. Other streamers get skip + manifest
+                    // filtering. Empty string for a host that is neither.
+                    val streamJs = StreamAdShield.buildJs(tab.currentHost)
+                    if (streamJs.isNotEmpty()) view.evaluateJavascript(streamJs, null)
                     if (config.smartWebDarkMode) {
                         view.evaluateJavascript(CosmeticFilter.SMART_DARK_ENABLE_JS, null)
                     }
