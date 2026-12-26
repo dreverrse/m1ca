@@ -3,6 +3,12 @@ package com.m1ca.browser.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,7 +51,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -54,7 +63,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.m1ca.browser.ai.AgentTaskStatus
 import com.m1ca.browser.ai.AiChatMessage
 import com.m1ca.browser.ai.AiProvider
 import com.m1ca.browser.ai.CustomThemeSpec
@@ -69,60 +77,86 @@ import com.m1ca.browser.design.M1caLogoMark
 import com.m1ca.browser.design.M1caRadius
 import com.m1ca.browser.design.M1caSpacing
 import com.m1ca.browser.design.springClickable
-import com.m1ca.browser.nativecore.M1caRustCore
 import com.m1ca.browser.privacy.PopupShield
 import com.m1ca.browser.privacy.TabIdentity
-import com.m1ca.browser.ui.components.AIMessageBubble
 import com.m1ca.browser.ui.components.GlassButton
 import com.m1ca.browser.ui.components.GlassButtonVariant
 import com.m1ca.browser.ui.components.GlassCapsule
 import com.m1ca.browser.ui.components.GlassCard
 import com.m1ca.browser.ui.components.GlassModal
-import com.m1ca.browser.ui.components.M1caFloatingComposer
 import com.m1ca.browser.ui.navigation.M1caScreen
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
-@Composable
-fun AiWorkspaceSegmentBar(active: M1caScreen, onSelect: (M1caScreen) -> Unit) {
-    val items = listOf(
-        M1caScreen.AI_CHAT to "Chat",
-        M1caScreen.AI_THEME_STUDIO to "Themes",
-        M1caScreen.AGENT_MODE to "Agent",
-        M1caScreen.RESEARCH_MODE to "Research",
-        M1caScreen.PAGE_SUMMARY to "Summary",
-        M1caScreen.AGENT_TASKS to "Tasks"
-    )
-    Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        items.forEach { (screen, label) ->
-            val selected = active == screen
-            GlassCapsule(
-                selected = selected,
-                onClick = { onSelect(screen) },
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
-            ) {
-                Text(label, style = MaterialTheme.typography.labelMedium.copy(color = if (selected) M1caColors.OnWhite else M1caColors.TextSecondary))
+private data class ChatAttachment(
+    val uri: Uri,
+    val name: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val isImage: Boolean,
+    val thumbnail: ImageBitmap?,
+    val textSnippet: String?
+)
+
+private fun loadChatAttachment(context: Context, uri: Uri): ChatAttachment {
+    var name = "attachment"
+    var size = 0L
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val nIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val sIdx = c.getColumnIndex(OpenableColumns.SIZE)
+                if (nIdx >= 0) name = c.getString(nIdx) ?: name
+                if (sIdx >= 0) size = c.getLong(sIdx)
             }
         }
     }
+    val mime = context.contentResolver.getType(uri).orEmpty()
+    val isImage = mime.startsWith("image/", ignoreCase = true) ||
+        listOf(".png", ".jpg", ".jpeg", ".webp", ".gif").any { name.endsWith(it, ignoreCase = true) }
+
+    val thumb: ImageBitmap? = if (isImage) {
+        runCatching {
+            val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, opts)?.asImageBitmap()
+            }
+        }.getOrNull()
+    } else null
+
+    val isTextLike = !isImage && (
+        mime.startsWith("text/", ignoreCase = true) ||
+            mime.contains("json", ignoreCase = true) ||
+            mime.contains("xml", ignoreCase = true) ||
+            listOf(".txt", ".md", ".kt", ".java", ".py", ".js", ".ts", ".rs", ".json", ".csv", ".html", ".css", ".xml", ".yaml", ".yml").any {
+                name.endsWith(it, ignoreCase = true)
+            }
+        )
+    val snippet: String? = if (isTextLike) {
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { r ->
+                r.readText().take(3500)
+            }
+        }.getOrNull()
+    } else null
+
+    return ChatAttachment(uri, name, mime.ifBlank { "application/octet-stream" }, size, isImage, thumb, snippet)
 }
 
 /**
- * Claude-Inspired Editorial AI Chat Screen:
- * - Minimalist top bar with model/provider switcher pill + quick Themes, Redaction, New Chat icons
- * - Signature Claude empty greeting in Lora editorial serif ("How can I help today?") + 2x2 starter cards
- * - Full-width borderless editorial AI responses with Copy & Open actions, paired with subtle user pill bubbles
- * - Iconic floating Claude-style rounded composer snug above the keyboard (zero dead gap!)
+ * Single Unified All-in-One Claude-Style AI Chat Screen:
+ * - Does EVERYTHING in 1 clean screen: OpenAI / Claude / Gemini / OpenRouter / Groq / DeepSeek / Hermes / Local AI,
+ *   browser theme generation + saved themes & Reset modal, page summary & clickbait audit, X-Ray, research,
+ *   and real '+' File & Image Upload with thumbnail/file preview chips!
+ * - Zero star icons anywhere.
  */
 @Composable
 fun AiChatScreen(
     controller: M1caBrowserController,
     onNavigate: (M1caScreen) -> Unit,
-    onOpenUrl: (String) -> Unit
+    onOpenUrl: (String) -> Unit,
+    openThemesOnLaunch: Boolean = false
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -130,8 +164,19 @@ fun AiChatScreen(
     val listState = rememberLazyListState()
 
     var input by remember { mutableStateOf("") }
+    var attachment by remember { mutableStateOf<ChatAttachment?>(null) }
     var showRedactionModal by remember { mutableStateOf(false) }
-    var showToolsModal by remember { mutableStateOf(false) }
+    var showThemesModal by remember { mutableStateOf(openThemesOnLaunch) }
+    var themePromptInput by remember { mutableStateOf("") }
+
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            attachment = loadChatAttachment(context, uri)
+        }
+    }
+
     val activeTab = controller.activeTab
     val rev = controller.configRevision
     val provider = remember(rev) { AiProvider.fromName(controller.config.aiProvider) }
@@ -143,6 +188,26 @@ fun AiChatScreen(
         }
     }
 
+    fun sendCurrentMessage() {
+        val text = input.trim()
+        val att = attachment
+        if (text.isEmpty() && att == null) return
+        if (controller.isAiThinking) return
+
+        val finalPrompt = if (att != null) {
+            val header = if (att.isImage) "[Image attached: ${att.name} (${att.mimeType})]"
+            else "[File attached: ${att.name} (${att.mimeType})]"
+            val body = att.textSnippet?.let { "\n\nFile content:\n$it" }.orEmpty()
+            val userAsk = text.ifBlank { if (att.isImage) "Analyze this uploaded image." else "Summarize and analyze this uploaded file." }
+            "$header\n$userAsk$body"
+        } else {
+            text
+        }
+        input = ""
+        attachment = null
+        controller.sendAiChat(finalPrompt)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -152,7 +217,7 @@ fun AiChatScreen(
     ) {
         Spacer(Modifier.height(12.dp))
 
-        // Claude-style ultra-clean Top Bar: Model Pill (left) + minimal action icons (right)
+        // Claude-style clean Top Bar: Model Pill (left) + Themes/Reset, Redaction, New Chat (right)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -164,7 +229,7 @@ fun AiChatScreen(
                     .clip(RoundedCornerShape(M1caRadius.capsule))
                     .background(M1caColors.ElevatedSurface)
                     .border(0.75.dp, M1caColors.GlassBorder, RoundedCornerShape(M1caRadius.capsule))
-                    .springClickable { showToolsModal = true }
+                    .springClickable { onNavigate(M1caScreen.SETTINGS) }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -182,13 +247,14 @@ fun AiChatScreen(
 
             Spacer(Modifier.width(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                ClaudeTopIconBtn(IconsaxGlyph.MAGIC_PEN, M1caColors.SkyBlue) {
-                    onNavigate(M1caScreen.AI_THEME_STUDIO)
+                ClaudeTopIconBtn(IconsaxGlyph.BRUSH, M1caColors.SkyBlue) {
+                    showThemesModal = true
                 }
                 ClaudeTopIconBtn(IconsaxGlyph.SHIELD_TICK, M1caColors.Emerald) {
                     showRedactionModal = true
                 }
                 ClaudeTopIconBtn(IconsaxGlyph.ADD, M1caColors.TextPrimary) {
+                    attachment = null
                     controller.clearAiChat()
                 }
             }
@@ -196,7 +262,7 @@ fun AiChatScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        // Conversation Body OR Iconic Claude Centered Serif Greeting
+        // Conversation Stream OR Signature Claude Centered Serif Greeting
         if (!hasUserMessages) {
             Column(
                 modifier = Modifier
@@ -241,20 +307,20 @@ fun AiChatScreen(
 
                 Spacer(Modifier.height(26.dp))
 
-                // Clean 2x2 Editorial Starter Cards
+                // Clean 2x2 All-in-One Starter Cards (zero star icons!)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     ClaudeStarterCard(
-                        title = "Kyoto Matcha",
-                        subtitle = "Generate browser theme",
-                        glyph = IconsaxGlyph.MAGIC_PEN,
+                        title = "Style Browser",
+                        subtitle = "Kyoto Matcha theme",
+                        glyph = IconsaxGlyph.BRUSH,
                         modifier = Modifier.weight(1f)
                     ) { controller.sendAiChat("Buat tema Kyoto Matcha") }
                     ClaudeStarterCard(
                         title = "Summarize",
-                        subtitle = "Check clickbait & TL;DR",
+                        subtitle = "TL;DR & clickbait",
                         glyph = IconsaxGlyph.DOCUMENT_TEXT,
                         modifier = Modifier.weight(1f)
                     ) { controller.sendAiChat("Check clickbait & summarize") }
@@ -265,14 +331,14 @@ fun AiChatScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     ClaudeStarterCard(
-                        title = "OLED Lavender",
-                        subtitle = "Dark aesthetic prompt",
-                        glyph = IconsaxGlyph.MOON,
+                        title = "Upload File",
+                        subtitle = "Image, code or doc",
+                        glyph = IconsaxGlyph.PAPERCLIP,
                         modifier = Modifier.weight(1f)
-                    ) { controller.sendAiChat("Buat tema OLED Lavender") }
+                    ) { filePicker.launch(arrayOf("image/*", "text/*", "application/pdf", "*/*")) }
                     ClaudeStarterCard(
                         title = "Privacy X-Ray",
-                        subtitle = "Inspect page trackers",
+                        subtitle = "Audit page trackers",
                         glyph = IconsaxGlyph.SHIELD_TICK,
                         modifier = Modifier.weight(1f)
                     ) { controller.sendAiChat("Page X-Ray audit") }
@@ -318,56 +384,96 @@ fun AiChatScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        // Iconic Claude Floating Rounded Composer
+        // Iconic Claude Floating Composer with '+' = Upload File / Image!
         ClaudeComposer(
             value = input,
             onValueChange = { input = it },
+            attachment = attachment,
+            onRemoveAttachment = { attachment = null },
             providerLabel = if (provider == AiProvider.ON_DEVICE) "On-Device" else provider.displayName,
             activePageHost = activeTab?.takeIf { !it.isHome }?.currentHost,
             isBusy = controller.isAiThinking,
-            onOpenTools = { showToolsModal = true },
-            onOpenThemes = { onNavigate(M1caScreen.AI_THEME_STUDIO) },
+            onUploadClick = { filePicker.launch(arrayOf("image/*", "text/*", "application/pdf", "*/*")) },
+            onOpenThemes = { showThemesModal = true },
             onOpenSettings = { onNavigate(M1caScreen.SETTINGS) },
-            onSubmit = {
-                val p = input.trim()
-                if (p.isNotEmpty() && !controller.isAiThinking) {
-                    input = ""
-                    controller.sendAiChat(p)
-                }
-            }
+            onSubmit = { sendCurrentMessage() }
         )
     }
 
-    if (showToolsModal) {
+    // Unified Saved AI Themes & Reset Modal (right inside AI Chat!)
+    if (showThemesModal) {
+        val activeTheme = controller.activeAiTheme
         GlassModal(
-            title = "AI Workspace",
-            subtitle = "Switch tools or configure OpenAI, Claude, Gemini & Hermes.",
-            onDismiss = { showToolsModal = false }
+            title = "AI Themes",
+            subtitle = "Create a custom browser theme by prompt, switch saved themes, or reset.",
+            onDismiss = { showThemesModal = false }
         ) {
-            listOf(
-                Triple("AI Theme Studio", "Restyle m1ca with a prompt", M1caScreen.AI_THEME_STUDIO),
-                Triple("Autonomous Agent", "Run 1-tap playbooks", M1caScreen.AGENT_MODE),
-                Triple("Page Summary", "Anti-clickbait & takeaways", M1caScreen.PAGE_SUMMARY),
-                Triple("Research Mode", "Multi-engine brief", M1caScreen.RESEARCH_MODE),
-                Triple("Agent Tasks", "Session execution log", M1caScreen.AGENT_TASKS),
-                Triple("AI Provider & Keys", "OpenAI • Claude • Gemini • Hermes", M1caScreen.SETTINGS)
-            ).forEach { (title, sub, dest) ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(M1caRadius.sm))
-                        .clickable {
-                            showToolsModal = false
-                            onNavigate(dest)
+            ModalInputField(
+                label = "Theme Prompt",
+                value = themePromptInput,
+                onValueChange = { themePromptInput = it },
+                placeholder = "e.g. Kyoto matcha cream, OLED lavender…"
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassButton(
+                    text = if (controller.isGeneratingTheme) "Styling…" else "Generate",
+                    onClick = {
+                        val p = themePromptInput.trim()
+                        if (p.isNotEmpty()) {
+                            themePromptInput = ""
+                            controller.generateAndApplyAiTheme(p)
                         }
-                        .padding(vertical = 10.dp, horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(title, style = MaterialTheme.typography.titleMedium)
-                        Text(sub, style = MaterialTheme.typography.labelSmall)
+                    },
+                    enabled = themePromptInput.isNotBlank() && !controller.isGeneratingTheme,
+                    glyph = IconsaxGlyph.BRUSH,
+                    variant = GlassButtonVariant.PrimaryWhite,
+                    modifier = Modifier.weight(1f)
+                )
+                if (activeTheme != null) {
+                    GlassButton(
+                        text = "Reset",
+                        onClick = {
+                            controller.resetToDefaultTheme()
+                            showThemesModal = false
+                        },
+                        variant = GlassButtonVariant.Danger,
+                        modifier = Modifier.weight(0.75f)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf("Kyoto Matcha", "OLED Lavender", "Warm Paper Serif", "Sakura Minimal", "Nordic Ice").forEach { idea ->
+                    GlassCapsule(
+                        selected = false,
+                        onClick = { controller.generateAndApplyAiTheme(idea) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(idea, style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary))
                     }
-                    IconsaxIcon(IconsaxGlyph.ARROW_RIGHT, 13.dp, M1caColors.TextMuted)
+                }
+            }
+
+            if (controller.savedAiThemes.isNotEmpty()) {
+                Spacer(Modifier.height(14.dp))
+                Text("SAVED THEMES (${controller.savedAiThemes.size})", style = MaterialTheme.typography.labelSmall)
+                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    controller.savedAiThemes.forEach { theme ->
+                        AiThemeItemCard(
+                            theme = theme,
+                            isActive = activeTheme?.id == theme.id,
+                            onApply = { controller.applyAiTheme(theme) },
+                            onDelete = { controller.deleteAiTheme(theme.id) }
+                        )
+                    }
                 }
             }
         }
@@ -440,7 +546,6 @@ private fun ClaudeChatEntry(
     onOpenUrl: (() -> Unit)?
 ) {
     if (msg.isUser) {
-        // Subtle right-aligned user pill (Claude iOS style)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End
@@ -453,13 +558,12 @@ private fun ClaudeChatEntry(
                     .padding(horizontal = 15.dp, vertical = 11.dp)
             ) {
                 Text(
-                    text = msg.text,
+                    text = msg.text.take(600).let { if (msg.text.length > 600) "$it…" else it },
                     style = MaterialTheme.typography.bodyLarge.copy(color = M1caColors.TextPrimary)
                 )
             }
         }
     } else {
-        // Full-width borderless editorial AI response (signature Claude style!)
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 M1caLogoMark(height = 11.dp, tint = M1caColors.SkyBlue)
@@ -516,25 +620,85 @@ private fun ClaudeChatEntry(
 private fun ClaudeComposer(
     value: String,
     onValueChange: (String) -> Unit,
+    attachment: ChatAttachment?,
+    onRemoveAttachment: () -> Unit,
     providerLabel: String,
     activePageHost: String?,
     isBusy: Boolean,
-    onOpenTools: () -> Unit,
+    onUploadClick: () -> Unit,
     onOpenThemes: () -> Unit,
     onOpenSettings: () -> Unit,
     onSubmit: () -> Unit
 ) {
-    val canSend = value.isNotBlank() && !isBusy
+    val canSend = (value.isNotBlank() || attachment != null) && !isBusy
     val shape = RoundedCornerShape(24.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(M1caColors.ElevatedSurface)
-            .border(0.75.dp, if (value.isNotEmpty()) M1caColors.SkyBlueBorder else M1caColors.GlassBorder, shape)
+            .border(0.75.dp, if (value.isNotEmpty() || attachment != null) M1caColors.SkyBlueBorder else M1caColors.GlassBorder, shape)
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
-        if (!activePageHost.isNullOrBlank()) {
+        // Uploaded File / Image Preview Chip (Claude-style!)
+        if (attachment != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(M1caColors.Canvas)
+                    .border(0.6.dp, M1caColors.GlassBorder, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (attachment.thumbnail != null) {
+                    Image(
+                        bitmap = attachment.thumbnail,
+                        contentDescription = attachment.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(M1caColors.SkyBlueFill),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        IconsaxIcon(
+                            glyph = if (attachment.isImage) IconsaxGlyph.GALLERY else IconsaxGlyph.PAPERCLIP,
+                            size = 16.dp,
+                            tint = M1caColors.SkyBlue
+                        )
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = attachment.name,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val kb = if (attachment.sizeBytes > 0) "${(attachment.sizeBytes / 1024).coerceAtLeast(1)} KB • " else ""
+                    Text(
+                        text = "$kb${if (attachment.isImage) "Image" else "File"}",
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1
+                    )
+                }
+                IconsaxIcon(
+                    glyph = IconsaxGlyph.CLOSE,
+                    size = 16.dp,
+                    tint = M1caColors.TextSecondary,
+                    modifier = Modifier.clickable(onClick = onRemoveAttachment)
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+        } else if (!activePageHost.isNullOrBlank()) {
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(M1caRadius.capsule))
@@ -557,7 +721,7 @@ private fun ClaudeComposer(
         Box(modifier = Modifier.fillMaxWidth()) {
             if (value.isEmpty()) {
                 Text(
-                    text = "Reply to m1ca…",
+                    text = if (attachment != null) "Ask about ${attachment.name}…" else "Message m1ca…",
                     style = MaterialTheme.typography.bodyLarge.copy(color = M1caColors.TextMuted),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -586,25 +750,28 @@ private fun ClaudeComposer(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
+                // '+' Button = Upload File / Image directly!
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
                         .background(M1caColors.Canvas)
-                        .springClickable(onClick = onOpenTools),
+                        .border(0.6.dp, M1caColors.GlassBorder, CircleShape)
+                        .springClickable(onClick = onUploadClick),
                     contentAlignment = Alignment.Center
                 ) {
-                    IconsaxIcon(IconsaxGlyph.ADD, 15.dp, M1caColors.TextPrimary)
+                    IconsaxIcon(IconsaxGlyph.ADD, 16.dp, M1caColors.TextPrimary)
                 }
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
                         .background(M1caColors.Canvas)
+                        .border(0.6.dp, M1caColors.GlassBorder, CircleShape)
                         .springClickable(onClick = onOpenThemes),
                     contentAlignment = Alignment.Center
                 ) {
-                    IconsaxIcon(IconsaxGlyph.MAGIC_PEN, 14.dp, M1caColors.SkyBlue)
+                    IconsaxIcon(IconsaxGlyph.BRUSH, 15.dp, M1caColors.SkyBlue)
                 }
                 Row(
                     modifier = Modifier
@@ -642,131 +809,6 @@ private fun ClaudeComposer(
     }
 }
 
-/**
- * AI Generative Theme Studio — Users describe ANY browser aesthetic in a prompt and AI (Hermes / OpenAI /
- * Claude / Gemini / Local fallback) generates & applies a live solid color + font + radius theme!
- */
-@Composable
-fun AiThemeStudioScreen(
-    controller: M1caBrowserController,
-    onNavigate: (M1caScreen) -> Unit
-) {
-    var prompt by remember { mutableStateOf("") }
-    val provider = AiProvider.fromName(controller.config.aiProvider)
-    val activeTheme = controller.activeAiTheme
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(M1caColors.Canvas)
-            .padding(horizontal = M1caSpacing.lg)
-            .padding(bottom = M1caSpacing.FloatingNavClearance)
-    ) {
-        Spacer(Modifier.height(16.dp))
-        AiWorkspaceSegmentBar(active = M1caScreen.AI_THEME_STUDIO, onSelect = onNavigate)
-        Spacer(Modifier.height(12.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("AI Theme Studio", style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    "Powered by ${provider.displayName} • Redesign m1ca with a prompt",
-                    style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlue),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (activeTheme != null) {
-                Spacer(Modifier.width(8.dp))
-                GlassCapsule(selected = false, onClick = { controller.resetToDefaultTheme() }) {
-                    Text("Reset", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Danger))
-                }
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-        M1caFloatingComposer(
-            value = prompt,
-            onValueChange = { prompt = it },
-            onSubmit = {
-                val p = prompt
-                prompt = ""
-                controller.generateAndApplyAiTheme(p)
-            },
-            modeLabel = if (controller.isGeneratingTheme) "Styling…" else "Generate",
-            onModeClick = {
-                if (prompt.isNotBlank()) {
-                    val p = prompt
-                    prompt = ""
-                    controller.generateAndApplyAiTheme(p)
-                }
-            },
-            placeholder = "e.g. Kyoto matcha cream minimal, OLED purple neon, warm magazine paper…",
-            isBusy = controller.isGeneratingTheme
-        )
-
-        Spacer(Modifier.height(12.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            listOf(
-                "Kyoto Matcha Cream",
-                "OLED Black Lavender",
-                "Warm Editorial Paper Serif",
-                "Sakura Pastel Minimal",
-                "Cyber Terminal Mono",
-                "Nordic Ice Blue"
-            ).forEach { idea ->
-                GlassCapsule(
-                    selected = false,
-                    onClick = { controller.generateAndApplyAiTheme(idea) },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
-                ) {
-                    Text(idea, style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary))
-                }
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
-        Text("SAVED AI THEMES (${controller.savedAiThemes.size})", style = MaterialTheme.typography.labelSmall)
-        Spacer(Modifier.height(8.dp))
-
-        if (controller.savedAiThemes.isEmpty()) {
-            GlassCard {
-                IconsaxIcon(IconsaxGlyph.MAGIC_PEN, 22.dp, M1caColors.SkyBlue)
-                Spacer(Modifier.height(8.dp))
-                Text("Create your first AI browser theme", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Type any vibe, color, or style above — or tap an inspiration pill — to instantly restyle m1ca's colors, cards, dock, and font.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(controller.savedAiThemes, key = { it.id }) { theme ->
-                    AiThemeItemCard(
-                        theme = theme,
-                        isActive = activeTheme?.id == theme.id,
-                        onApply = { controller.applyAiTheme(theme) },
-                        onDelete = { controller.deleteAiTheme(theme.id) }
-                    )
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun AiThemeItemCard(
     theme: CustomThemeSpec,
@@ -777,7 +819,7 @@ private fun AiThemeItemCard(
     val swatches = listOf(theme.canvasHex, theme.surfaceHex, theme.accentHex, theme.textPrimaryHex)
     GlassCard(
         highlighted = isActive,
-        contentPadding = PaddingValues(14.dp),
+        contentPadding = PaddingValues(13.dp),
         onClick = onApply
     ) {
         Row(
@@ -791,394 +833,28 @@ private fun AiThemeItemCard(
                     }.getOrDefault(M1caColors.SkyBlue)
                     Box(
                         modifier = Modifier
-                            .size(18.dp)
+                            .size(16.dp)
                             .clip(CircleShape)
                             .background(color)
                             .border(0.75.dp, M1caColors.GlassBorderStrong, CircleShape)
                     )
                 }
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(theme.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "${if (theme.isDark) "Dark" else "Light"} • ${theme.fontStyle} • ${theme.cornerRadiusDp}dp",
+                    "${if (theme.isDark) "Dark" else "Light"} • ${theme.fontStyle}",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
             if (isActive) {
-                IconsaxIcon(IconsaxGlyph.TICK_CIRCLE, 18.dp, M1caColors.Emerald)
-                Spacer(Modifier.width(10.dp))
-            }
-            IconsaxIcon(IconsaxGlyph.TRASH, 16.dp, M1caColors.TextMuted, Modifier.clickable(onClick = onDelete))
-        }
-    }
-}
-
-@Composable
-fun AgentModeScreen(
-    controller: M1caBrowserController,
-    onNavigate: (M1caScreen) -> Unit
-) {
-    var goal by remember { mutableStateOf("") }
-
-    fun runGoal(text: String) {
-        controller.executeAgentGoal(
-            goal = text,
-            onOpenExplore = { onNavigate(M1caScreen.BROWSER_VIEW) },
-            onOpenSummary = { onNavigate(M1caScreen.PAGE_SUMMARY) },
-            onOpenReader = { onNavigate(M1caScreen.READER_MODE) },
-            onOpenXRay = { onNavigate(M1caScreen.PAGE_XRAY) },
-            onOpenSplit = { onNavigate(M1caScreen.SPLIT_VIEW) }
-        )
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(M1caColors.StudioBackdropBrush)
-            .padding(horizontal = M1caSpacing.lg)
-            .padding(bottom = M1caSpacing.FloatingNavClearance)
-    ) {
-        Spacer(Modifier.height(16.dp))
-        AiWorkspaceSegmentBar(active = M1caScreen.AGENT_MODE, onSelect = onNavigate)
-        Spacer(Modifier.height(12.dp))
-
-        Text("Autonomous Agent", style = MaterialTheme.typography.headlineMedium)
-        Text("Run Rust Anti-Clickbait, Split-View, Page X-Ray & Knowledge Clips in one tap.", style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(14.dp))
-
-        M1caFloatingComposer(
-            value = goal,
-            onValueChange = { goal = it },
-            onSubmit = { val g = goal; goal = ""; runGoal(g) },
-            modeLabel = "Agent",
-            onModeClick = { onNavigate(M1caScreen.AGENT_TASKS) },
-            placeholder = "e.g. Check clickbait, Clip knowledge card, Launch split view…"
-        )
-
-        Spacer(Modifier.height(16.dp))
-        Text("AGENT PLAYBOOKS", style = MaterialTheme.typography.labelSmall)
-        Spacer(Modifier.height(10.dp))
-
-        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val playbooks = listOf(
-                Triple("Anti-Clickbait & Rust Summary", "Detect sensational titles, signal ratio & extract direct answer", "Check clickbait and summarize"),
-                Triple("Clip Page to Knowledge Card", "Save clean direct answer + 3 key points offline in Library", "Clip knowledge card"),
-                Triple("Launch Split-View Dual Browser", "Browse two live sites simultaneously with independent shields", "Launch split view"),
-                Triple("Live Page X-Ray Inspector", "Audit scripts, iframes, localStorage & intercepted tracker hosts", "Run page x-ray audit"),
-                Triple("Bionic + Podcast Reader Mode", "Strip clutter, enable Bionic reading & local TTS narration", "Open reader mode"),
-                Triple("Shred Session & Rotate Seed", "Wipe all traces, cookies, caches & canvas noise seed", "Shred session now")
-            )
-            items(playbooks) { (title, desc, cmd) ->
-                GlassCard(contentPadding = PaddingValues(14.dp), onClick = { runGoal(cmd) }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconsaxIcon(IconsaxGlyph.FLASH, 18.dp, M1caColors.SkyBlue)
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(title, style = MaterialTheme.typography.titleMedium)
-                            Spacer(Modifier.height(2.dp))
-                            Text(desc, style = MaterialTheme.typography.bodyMedium)
-                        }
-                        IconsaxIcon(IconsaxGlyph.ARROW_RIGHT, 14.dp, M1caColors.TextMuted)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun ResearchModeScreen(
-    controller: M1caBrowserController,
-    onNavigate: (M1caScreen) -> Unit,
-    onOpenUrl: (String) -> Unit
-) {
-    var topic by remember { mutableStateOf("") }
-    val brief = controller.currentResearchBrief
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(M1caColors.StudioBackdropBrush)
-            .padding(horizontal = M1caSpacing.lg)
-            .padding(bottom = M1caSpacing.FloatingNavClearance)
-    ) {
-        Spacer(Modifier.height(16.dp))
-        AiWorkspaceSegmentBar(active = M1caScreen.RESEARCH_MODE, onSelect = onNavigate)
-        Spacer(Modifier.height(12.dp))
-
-        Text("Research Mode", style = MaterialTheme.typography.headlineMedium)
-        Text("Multi-engine research across Google, DuckDuckGo, Wikipedia & Brave.", style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(12.dp))
-
-        M1caFloatingComposer(
-            value = topic,
-            onValueChange = { topic = it },
-            onSubmit = { val t = topic; topic = ""; controller.runResearch(t) },
-            modeLabel = "Multi-Engine",
-            onModeClick = {},
-            placeholder = "Enter a topic to research across engines…"
-        )
-
-        Spacer(Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            listOf("On-Device AI", "Rust Android JNI", "Browser Privacy", "Quantum ML").forEach { preset ->
-                GlassCapsule(selected = brief?.topic == preset, onClick = { controller.runResearch(preset) }) {
-                    Text(preset, style = MaterialTheme.typography.labelSmall.copy(color = if (brief?.topic == preset) M1caColors.OnWhite else M1caColors.TextPrimary))
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-        if (brief == null) {
-            GlassCard {
-                IconsaxIcon(IconsaxGlyph.GLOBAL, 24.dp, M1caColors.SkyBlue)
-                Spacer(Modifier.height(8.dp))
-                Text("Start a Multi-Source Brief", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
-                Text("Type any topic above or pick a starter pill to launch curated channels.", style = MaterialTheme.typography.bodyMedium)
-            }
-        } else {
-            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                item {
-                    GlassCard(highlighted = true) {
-                        Text(brief.topic, style = MaterialTheme.typography.titleLarge)
-                        Spacer(Modifier.height(6.dp))
-                        Text(brief.overview, style = MaterialTheme.typography.bodyMedium)
-                        Spacer(Modifier.height(8.dp))
-                        brief.angles.forEach { a ->
-                            Text("• $a", style = MaterialTheme.typography.bodyMedium.copy(color = M1caColors.TextPrimary))
-                            Spacer(Modifier.height(3.dp))
-                        }
-                    }
-                }
-                items(brief.sources) { src ->
-                    GlassCard(contentPadding = PaddingValues(14.dp), onClick = { onOpenUrl(src.url) }) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(src.title, style = MaterialTheme.typography.titleMedium)
-                                Text("${src.provider} • ${src.note}", style = MaterialTheme.typography.bodyMedium)
-                            }
-                            IconsaxIcon(IconsaxGlyph.ARROW_RIGHT, 15.dp, M1caColors.TextSecondary)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Page Summary + Breakthrough Rust Anti-Clickbait & Signal-to-Noise Analyzer + Clip to Knowledge Card!
- */
-@Composable
-fun PageSummaryScreen(
-    controller: M1caBrowserController,
-    onNavigate: (M1caScreen) -> Unit
-) {
-    val context = LocalContext.current
-    LaunchedEffect(controller.activeTab?.url) { controller.refreshPageSnapshot() }
-    val summary = controller.activePageSummary
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(M1caColors.StudioBackdropBrush)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = M1caSpacing.lg)
-            .padding(bottom = M1caSpacing.FloatingNavClearance)
-    ) {
-        Spacer(Modifier.height(16.dp))
-        AiWorkspaceSegmentBar(active = M1caScreen.PAGE_SUMMARY, onSelect = onNavigate)
-        Spacer(Modifier.height(12.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Page Summary", style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    if (summary?.poweredByRust == true) "Rust Native Anti-Clickbait + Summary" else "On-Device Extraction",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.Emerald)
-                )
-            }
-            GlassCapsule(selected = false, onClick = { controller.refreshPageSnapshot() }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconsaxIcon(IconsaxGlyph.REFRESH, 14.dp, M1caColors.TextPrimary)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Refresh", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary))
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-        if (summary != null) {
-            // Breakthrough Anti-Clickbait & Signal Card
-            val analysis = summary.analysis
-            val scoreColor = when {
-                analysis.clickbaitScore >= 60 -> M1caColors.Danger
-                analysis.clickbaitScore >= 35 -> M1caColors.Amber
-                else -> M1caColors.Emerald
-            }
-
-            GlassCard(highlighted = true) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "ANTI-CLICKBAIT SIGNAL",
-                        style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlueSoft),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "${analysis.verdict} (${analysis.clickbaitScore}/100)",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = scoreColor),
-                        maxLines = 1
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(analysis.directAnswer, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassCapsule(selected = true, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                        Text("${analysis.signalPercent}% signal", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.OnWhite))
-                    }
-                    GlassCapsule(selected = false, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                        Text("${summary.readTimeMinutes}m • ${summary.wordCount}w", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily))
-                    }
-                }
-            }
-
-            if (summary.keyPoints.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                GlassCard {
-                    Text("KEY TAKEAWAYS", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlueSoft))
-                    Spacer(Modifier.height(8.dp))
-                    summary.keyPoints.forEach { pt ->
-                        Text("• $pt", style = MaterialTheme.typography.bodyMedium.copy(color = M1caColors.TextPrimary))
-                        Spacer(Modifier.height(6.dp))
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GlassButton(
-                    text = "Clip Card",
-                    onClick = { controller.clipActivePageToKnowledgeCard() },
-                    glyph = IconsaxGlyph.NOTE_FAVORITE,
-                    variant = GlassButtonVariant.SecondaryGlass,
-                    modifier = Modifier.weight(1f)
-                )
-                GlassButton(
-                    text = "Reader",
-                    onClick = { onNavigate(M1caScreen.READER_MODE) },
-                    glyph = IconsaxGlyph.DOCUMENT_TEXT,
-                    variant = GlassButtonVariant.PrimaryWhite,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            GlassButton(
-                text = "Copy Direct Answer & Bullets",
-                onClick = {
-                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    val clip = "${summary.title}\n\n${analysis.directAnswer}\n\n" + summary.keyPoints.joinToString("\n") { "• $it" }
-                    cm.setPrimaryClip(ClipData.newPlainText("m1ca summary", clip))
-                },
-                glyph = IconsaxGlyph.COPY,
-                variant = GlassButtonVariant.SecondaryGlass,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-    }
-}
-
-@Composable
-fun AgentTasksScreen(
-    controller: M1caBrowserController,
-    onNavigate: (M1caScreen) -> Unit,
-    onOpenUrl: (String) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(M1caColors.StudioBackdropBrush)
-            .padding(horizontal = M1caSpacing.lg)
-    ) {
-        Spacer(Modifier.height(16.dp))
-        AiWorkspaceSegmentBar(active = M1caScreen.AGENT_TASKS, onSelect = onNavigate)
-        Spacer(Modifier.height(12.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Agent Tasks", style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${controller.agentTasks.size} session run(s)", style = MaterialTheme.typography.bodyMedium)
-            }
-            if (controller.agentTasks.isNotEmpty()) {
+                IconsaxIcon(IconsaxGlyph.TICK_CIRCLE, 17.dp, M1caColors.Emerald)
                 Spacer(Modifier.width(8.dp))
-                GlassCapsule(selected = false, onClick = { controller.clearAgentTasks() }) {
-                    Text("Clear", style = MaterialTheme.typography.labelSmall)
-                }
             }
-        }
-
-        Spacer(Modifier.height(14.dp))
-        if (controller.agentTasks.isEmpty()) {
-            GlassCard {
-                Text("No tasks recorded yet", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
-                Text("Run any Agent playbook or Research brief to inspect step-by-step execution here.", style = MaterialTheme.typography.bodyMedium)
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = M1caSpacing.FloatingNavClearance)
-            ) {
-                items(controller.agentTasks, key = { it.id }) { task ->
-                    GlassCard(highlighted = task.status == AgentTaskStatus.RUNNING) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(task.goal, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                            Text(task.status.name, style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.Emerald))
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        task.steps.forEach { step ->
-                            Text("✓ $step", style = MaterialTheme.typography.bodyMedium.copy(color = M1caColors.TextPrimary))
-                            Spacer(Modifier.height(2.dp))
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Text(task.summary, style = MaterialTheme.typography.bodyMedium)
-                        if (!task.targetUrl.isNullOrBlank() && task.targetUrl.startsWith("http")) {
-                            Spacer(Modifier.height(10.dp))
-                            GlassCapsule(selected = true, onClick = { onOpenUrl(task.targetUrl) }) {
-                                Text("Open Destination", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.OnWhite))
-                            }
-                        }
-                    }
-                }
-            }
+            IconsaxIcon(IconsaxGlyph.TRASH, 15.dp, M1caColors.TextMuted, Modifier.clickable(onClick = onDelete))
         }
     }
 }

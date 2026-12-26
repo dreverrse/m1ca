@@ -362,10 +362,10 @@ fun HomeScreen(
                             .size(34.dp)
                             .clip(CircleShape)
                             .background(M1caColors.Canvas)
-                            .springClickable { onNavigate(M1caScreen.AI_THEME_STUDIO) },
+                            .springClickable { controller.isSearchOverlayOpen = true },
                         contentAlignment = Alignment.Center
                     ) {
-                        IconsaxIcon(IconsaxGlyph.MAGIC_STAR, 16.dp, M1caColors.SkyBlue)
+                        IconsaxIcon(IconsaxGlyph.SEARCH, 16.dp, M1caColors.SkyBlue)
                     }
                 }
             }
@@ -571,11 +571,11 @@ fun TransparentSearchOverlay(
         else controller.ephemeralHistory.filter { it.title.contains(query, true) || it.url.contains(query, true) }.take(3)
     }
 
-    // Zero-glitch translucent frosted scrim adapted to Light & Dark mode
+    // Zero-glitch translucent frosted glass overlay adapted to Light & Dark mode
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.SearchOverlayScrim)
+            .background(M1caColors.SearchOverlayScrim.copy(alpha = 0.86f))
             .clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss)
     ) {
         Column(
@@ -709,7 +709,7 @@ fun TransparentSearchOverlay(
                             }
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconsaxIcon(IconsaxGlyph.MAGIC_STAR, 17.dp, M1caColors.SkyBlue)
+                                M1caLogoMark(height = 13.dp, tint = M1caColors.SkyBlue)
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("Ask m1ca AI", style = MaterialTheme.typography.titleMedium)
@@ -820,11 +820,54 @@ fun BrowserViewScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(M1caColors.StudioBackdropBrush)
+            .background(M1caColors.Canvas)
     ) {
+        // Full-bleed webpage canvas so the floating frosted glass search bar glides cleanly over it!
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (tab == null || tab.isHome) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = M1caSpacing.xl),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    M1caLogoBadge(size = 56.dp, cornerRadius = 16.dp)
+                    Spacer(Modifier.height(14.dp))
+                    Text("m1ca Explore", style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(6.dp))
+                    Text("Tap the bar above or open a destination below.", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(18.dp))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GlassCapsule(selected = true, onClick = { onOpenUrl("https://www.google.com") }) {
+                            Text("Google", style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.OnWhite))
+                        }
+                        GlassCapsule(selected = false, onClick = { onOpenUrl("https://m.youtube.com") }) {
+                            Text("YouTube", style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.TextPrimary))
+                        }
+                        GlassCapsule(selected = false, onClick = {
+                            controller.ensureSplitSecondaryTab("https://www.google.com")
+                            onNavigate(M1caScreen.SPLIT_VIEW)
+                        }) {
+                            Text("Split View", style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.TextPrimary))
+                        }
+                    }
+                }
+            } else {
+                WebViewHostBox(
+                    webView = tab.webView,
+                    onAttached = { tab.flushDeferredLoadIfAttached() },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+
+        // Floating Frosted Glassmorphism Top Bar Stack (0% glitch on Mali/WebView!)
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
         ) {
             AnimatedVisibility(
                 visible = !controller.immersiveMode,
@@ -856,8 +899,11 @@ fun BrowserViewScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(M1caColors.SkyBlueFill)
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                        .padding(horizontal = 12.dp, vertical = 2.dp)
+                        .clip(RoundedCornerShape(M1caRadius.capsule))
+                        .background(M1caColors.ElevatedSurface.copy(alpha = 0.90f))
+                        .border(0.75.dp, M1caColors.SkyBlueBorder, RoundedCornerShape(M1caRadius.capsule))
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -880,9 +926,13 @@ fun BrowserViewScreen(
             if (tab != null && tab.progress in 1..99 && !tab.isHome) {
                 LinearProgressIndicator(
                     progress = { tab.progress / 100f },
-                    modifier = Modifier.fillMaxWidth().height(2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .height(2.5.dp)
+                        .clip(RoundedCornerShape(999.dp)),
                     color = M1caColors.SkyBlue,
-                    trackColor = M1caColors.CanvasDeep
+                    trackColor = M1caColors.CanvasDeep.copy(alpha = 0.5f)
                 )
             }
 
@@ -890,9 +940,8 @@ fun BrowserViewScreen(
                 SmokedGlassBox(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(M1caRadius.capsule),
-                    surfaceColor = M1caColors.SmokeGlassStrong,
-                    borderColor = M1caColors.GlassBorderStrong,
-                    useBackdropBlur = true
+                    surfaceColor = M1caColors.SmokeGlassStrong.copy(alpha = 0.92f),
+                    borderColor = M1caColors.GlassBorderStrong
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
@@ -920,61 +969,22 @@ fun BrowserViewScreen(
                 }
             }
 
-            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                if (tab == null || tab.isHome) {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = M1caSpacing.xl),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
+            if (tab != null && !tab.isHome && tab.progress in 1..25) {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    GlassCapsule(
+                        selected = false,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(top = 8.dp)
                     ) {
-                        M1caLogoBadge(size = 56.dp, cornerRadius = 16.dp)
-                        Spacer(Modifier.height(14.dp))
-                        Text("m1ca Explore", style = MaterialTheme.typography.titleLarge)
-                        Spacer(Modifier.height(6.dp))
-                        Text("Tap the bar above or open a destination below.", style = MaterialTheme.typography.bodyMedium)
-                        Spacer(Modifier.height(18.dp))
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            GlassCapsule(selected = true, onClick = { onOpenUrl("https://www.google.com") }) {
-                                Text("Google", style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.OnWhite))
-                            }
-                            GlassCapsule(selected = false, onClick = { onOpenUrl("https://m.youtube.com") }) {
-                                Text("YouTube", style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.TextPrimary))
-                            }
-                            GlassCapsule(selected = false, onClick = {
-                                controller.ensureSplitSecondaryTab("https://www.google.com")
-                                onNavigate(M1caScreen.SPLIT_VIEW)
-                            }) {
-                                Text("Split View", style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.TextPrimary))
-                            }
-                        }
-                    }
-                } else {
-                    WebViewHostBox(
-                        webView = tab.webView,
-                        onAttached = { tab.flushDeferredLoadIfAttached() },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    if (tab.progress in 1..25) {
-                        GlassCapsule(
-                            selected = false,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 14.dp)
-                        ) {
-                            Text(
-                                text = "Loading ${tab.currentHost ?: "page"}…",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = JetBrainsMonoFamily,
-                                    color = M1caColors.TextPrimary
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = "Loading ${tab.currentHost ?: "page"}…",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFamily,
+                                color = M1caColors.TextPrimary
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -1031,15 +1041,16 @@ fun BrowserViewScreen(
                     controller.refreshPageSnapshot()
                     onNavigate(M1caScreen.PAGE_XRAY)
                 }
-                ToolTile("Reader", IconsaxGlyph.DOCUMENT_TEXT, Modifier.weight(1f)) {
+                ToolTile("Reader", IconsaxGlyph.BOOK, Modifier.weight(1f)) {
                     showToolsSheet = false
                     controller.refreshPageSnapshot()
                     onNavigate(M1caScreen.READER_MODE)
                 }
-                ToolTile("Summary", IconsaxGlyph.MAGIC_STAR, Modifier.weight(1f)) {
+                ToolTile("Ask AI", IconsaxGlyph.DOCUMENT_TEXT, Modifier.weight(1f)) {
                     showToolsSheet = false
                     controller.refreshPageSnapshot()
-                    onNavigate(M1caScreen.PAGE_SUMMARY)
+                    controller.sendAiChat("Check clickbait & summarize")
+                    onNavigate(M1caScreen.AI_CHAT)
                 }
             }
             Spacer(Modifier.height(10.dp))

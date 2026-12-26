@@ -247,7 +247,7 @@ fun BookmarksScreen(
                                     Modifier.clickable { controller.toggleBookmarkPin(bm.url) }
                                 )
                                 IconsaxIcon(
-                                    IconsaxGlyph.MAGIC_PEN,
+                                    IconsaxGlyph.EDIT,
                                     16.dp,
                                     M1caColors.TextSecondary,
                                     Modifier.clickable { editingBookmark = bm }

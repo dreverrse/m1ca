@@ -493,7 +493,7 @@ fun AIMessageBubble(
 enum class M1caNavTab(val label: String, val glyph: Char) {
     HOME("Home", IconsaxGlyph.HOME),
     EXPLORE("Explore", IconsaxGlyph.EXPLORE),
-    AGENT("Agent", IconsaxGlyph.MAGIC_STAR),
+    AGENT("AI", IconsaxGlyph.CPU),
     DOWNLOADS("Downloads", IconsaxGlyph.DOWNLOAD),
     SETTINGS("Settings", IconsaxGlyph.SETTINGS)
 }
@@ -643,14 +643,25 @@ fun BrowserToolbar(
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    SmokedGlassBox(
+    val isDark = M1caColors.isDark
+    val glassSurface = M1caColors.ElevatedSurface.copy(alpha = if (isDark) 0.76f else 0.80f)
+    val glassRim = if (isDark) Color(0x36FFFFFF) else Color(0xD8FFFFFF)
+    val innerPillBg = M1caColors.CanvasDeep.copy(alpha = if (isDark) 0.72f else 0.75f)
+    val barShape = RoundedCornerShape(M1caRadius.capsule)
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(M1caRadius.capsule),
-        surfaceColor = M1caColors.SmokeGlassStrong,
-        borderColor = M1caColors.GlassBorderStrong,
-        shadowElevation = 10.dp
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .shadow(
+                elevation = if (isDark) 10.dp else 8.dp,
+                shape = barShape,
+                ambientColor = M1caColors.activePalette.ambientShadow,
+                spotColor = M1caColors.activePalette.spotShadow
+            )
+            .clip(barShape)
+            .background(glassSurface)
+            .border(1.dp, glassRim, barShape)
     ) {
         Row(
             modifier = Modifier
@@ -698,8 +709,8 @@ fun BrowserToolbar(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(M1caRadius.capsule))
-                    .background(M1caColors.CanvasDeep)
-                    .border(1.dp, M1caColors.GlassBorderSubtle, RoundedCornerShape(M1caRadius.capsule))
+                    .background(innerPillBg)
+                    .border(0.6.dp, M1caColors.GlassBorderSubtle, RoundedCornerShape(M1caRadius.capsule))
                     .clickable(onClick = onAddressClick)
                     .padding(horizontal = 9.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically

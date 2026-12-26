@@ -117,3 +117,12 @@ Notes the UI can rely on:
 - `TabIdentity.switchTo` must run before the incoming tab can issue a request (it is already called in `selectTab`).
 - `PageDryRun` does real I/O on a background thread; never call `preview()` on the main thread.
 - `PopupShield` only runs when `config.blockPopups` is on; it is independent of the CSS cosmetic filter.
+
+---
+
+## 6. All-in-One AI Chat File & Image Upload Contract (Frontend → Backend)
+
+The unified `AiChatScreen` (`ui/screens/AiScreens.kt`) provides a `+` document/image picker via `ActivityResultContracts.OpenDocument`:
+- Text/code files (`text/*`, JSON, Markdown, CSV, source files) are read up to 3,500 chars and embedded cleanly into `controller.sendAiChat(prompt)`.
+- Images (`image/*`) and binary documents (e.g. PDF) display an instant local thumbnail/file preview chip and currently send `[Image attached: <name> (<mime>)]` + user prompt through `controller.sendAiChat(...)`.
+- **Requested optional backend capability (Hermes)**: add a multimodal `controller.sendAiChatWithAttachment(prompt, mimeType, bytes)` entry point backed by OpenAI `image_url`, Anthropic `image` base64 block, and Gemini `inlineData` (gated by `RequestGate.RequestKind.BYOK` + `AuditLog`) when full binary Vision support is added.

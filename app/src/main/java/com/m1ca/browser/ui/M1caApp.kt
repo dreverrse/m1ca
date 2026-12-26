@@ -57,11 +57,8 @@ import com.m1ca.browser.ui.components.GlassModal
 import com.m1ca.browser.ui.components.M1caNavTab
 import com.m1ca.browser.ui.navigation.M1caScreen
 import com.m1ca.browser.ui.screens.AdBlockSettingsScreen
-import com.m1ca.browser.ui.screens.AgentModeScreen
 import com.m1ca.browser.ui.screens.AgentOnboardingScreen
-import com.m1ca.browser.ui.screens.AgentTasksScreen
 import com.m1ca.browser.ui.screens.AiChatScreen
-import com.m1ca.browser.ui.screens.AiThemeStudioScreen
 import com.m1ca.browser.ui.screens.BookmarksScreen
 import com.m1ca.browser.ui.screens.BrowserOnboardingScreen
 import com.m1ca.browser.ui.screens.BrowserViewScreen
@@ -70,12 +67,10 @@ import com.m1ca.browser.ui.screens.GetStartedScreen
 import com.m1ca.browser.ui.screens.HistoryScreen
 import com.m1ca.browser.ui.screens.HomeScreen
 import com.m1ca.browser.ui.screens.KnowledgeCardsScreen
-import com.m1ca.browser.ui.screens.PageSummaryScreen
 import com.m1ca.browser.ui.screens.PageXRayScreen
 import com.m1ca.browser.ui.screens.PrivacyDashboardScreen
 import com.m1ca.browser.ui.screens.PrivacyOnboardingScreen
 import com.m1ca.browser.ui.screens.ReaderModeScreen
-import com.m1ca.browser.ui.screens.ResearchModeScreen
 import com.m1ca.browser.ui.screens.SettingsScreen
 import com.m1ca.browser.ui.screens.SplashScreen
 import com.m1ca.browser.ui.screens.SplitViewScreen
@@ -233,12 +228,12 @@ fun M1caApp(
                     M1caScreen.BROWSER_VIEW -> BrowserViewScreen(controller, ::navigateTo, ::openUrl)
                     M1caScreen.SPLIT_VIEW -> SplitViewScreen(controller) { goBackOrExit() }
                     M1caScreen.TAB_MANAGER -> TabManagerScreen(controller, { navigateTo(M1caScreen.BROWSER_VIEW) }, ::navigateTo)
-                    M1caScreen.AI_CHAT -> AiChatScreen(controller, ::navigateTo, ::openUrl)
-                    M1caScreen.AI_THEME_STUDIO -> AiThemeStudioScreen(controller, ::navigateTo)
-                    M1caScreen.AGENT_MODE -> AgentModeScreen(controller, ::navigateTo)
-                    M1caScreen.RESEARCH_MODE -> ResearchModeScreen(controller, ::navigateTo, ::openUrl)
-                    M1caScreen.PAGE_SUMMARY -> PageSummaryScreen(controller, ::navigateTo)
-                    M1caScreen.AGENT_TASKS -> AgentTasksScreen(controller, ::navigateTo, ::openUrl)
+                    M1caScreen.AI_CHAT,
+                    M1caScreen.AGENT_MODE,
+                    M1caScreen.RESEARCH_MODE,
+                    M1caScreen.PAGE_SUMMARY,
+                    M1caScreen.AGENT_TASKS -> AiChatScreen(controller, ::navigateTo, ::openUrl)
+                    M1caScreen.AI_THEME_STUDIO -> AiChatScreen(controller, ::navigateTo, ::openUrl, openThemesOnLaunch = true)
                     M1caScreen.PAGE_XRAY -> PageXRayScreen(controller, { goBackOrExit() }, { navigateTo(M1caScreen.ADBLOCK_SETTINGS) })
                     M1caScreen.PRIVACY_DASHBOARD -> PrivacyDashboardScreen(controller, ::navigateTo) { goBackOrExit() }
                     M1caScreen.ADBLOCK_SETTINGS -> AdBlockSettingsScreen(controller) { goBackOrExit() }

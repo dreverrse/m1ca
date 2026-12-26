@@ -310,7 +310,7 @@ fun AgentOnboardingScreen(onNext: () -> Unit, onSkip: () -> Unit) {
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconsaxIcon(IconsaxGlyph.MAGIC_STAR, 14.dp, M1caColors.SkyBlue)
+                    IconsaxIcon(IconsaxGlyph.CPU, 14.dp, M1caColors.SkyBlue)
                     Spacer(Modifier.width(8.dp))
                     Text("m1ca Autonomous Agent", style = MaterialTheme.typography.labelMedium.copy(color = M1caColors.TextPrimary))
                 }

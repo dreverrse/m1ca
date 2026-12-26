@@ -463,9 +463,9 @@ fun SettingsScreen(
         Spacer(Modifier.height(8.dp))
         GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
             IosGroupRow(
-                "AI Theme Studio",
-                controller.activeAiTheme?.let { "Active: ${it.name}" } ?: "Generate custom browser theme with prompt",
-                IconsaxGlyph.MAGIC_PEN
+                "AI Themes",
+                controller.activeAiTheme?.let { "Active: ${it.name}" } ?: "Generate, switch or reset AI themes",
+                IconsaxGlyph.BRUSH
             ) {
                 onNavigate(M1caScreen.AI_THEME_STUDIO)
             }
@@ -510,7 +510,7 @@ fun SettingsScreen(
                 } else {
                     "On-Device (Connect OpenAI, Claude, Gemini, Hermes)"
                 },
-                IconsaxGlyph.MAGIC_STAR
+                IconsaxGlyph.CPU
             ) { showAiModal = true }
         }
 

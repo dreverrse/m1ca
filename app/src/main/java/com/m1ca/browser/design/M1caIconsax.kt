@@ -23,8 +23,11 @@ import com.m1ca.browser.R
 object IconsaxGlyph {
     const val HOME: Char = '\ueab2'
     const val EXPLORE: Char = '\uea16'
-    const val MAGIC_STAR: Char = '\ueaed'
-    const val MAGIC_PEN: Char = '\ueaec'
+    const val BRUSH: Char = '\ue97e'
+    const val EDIT: Char = '\uea30'
+    const val GALLERY: Char = '\uea74'
+    const val PAPERCLIP: Char = '\ueb5f'
+    const val MESSAGE: Char = '\ueb14'
     const val FLASH: Char = '\uea58'
     const val BOOK: Char = '\ue96a'
     const val BOOKMARK: Char = '\ue96c'
