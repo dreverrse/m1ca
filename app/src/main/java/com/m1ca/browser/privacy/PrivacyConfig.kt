@@ -64,6 +64,10 @@ class PrivacyConfig(context: Context) {
         get() = prefs.getBoolean("desktop_mode", false)
         set(v) = prefs.edit().putBoolean("desktop_mode", v).apply()
 
+    var appDarkMode: Boolean
+        get() = prefs.getBoolean("app_dark_mode", false)
+        set(v) = prefs.edit().putBoolean("app_dark_mode", v).apply()
+
     var smartWebDarkMode: Boolean
         get() = prefs.getBoolean("smart_web_dark", false)
         set(v) = prefs.edit().putBoolean("smart_web_dark", v).apply()

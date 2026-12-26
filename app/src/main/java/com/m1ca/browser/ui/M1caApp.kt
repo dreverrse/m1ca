@@ -79,9 +79,6 @@ import com.m1ca.browser.ui.screens.TabManagerScreen
 import com.m1ca.browser.ui.screens.TransparentSearchOverlay
 import com.m1ca.browser.ui.screens.WebsitePermissionsScreen
 import com.m1ca.browser.ui.screens.WelcomeScreen
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.haze
 
 @Composable
 fun M1caApp(
@@ -89,9 +86,8 @@ fun M1caApp(
     initialExternalUrl: String?,
     onExitApp: () -> Unit
 ) {
-    M1caTheme {
+    M1caTheme(darkTheme = controller.isDarkMode) {
         val context = LocalContext.current
-        val hazeState = remember { HazeState() }
 
         var currentScreen by remember {
             mutableStateOf(
@@ -180,83 +176,69 @@ fun M1caApp(
                 .navigationBarsPadding()
                 .imePadding()
         ) {
-            // Haze source layer — every composable inside here is LIVE-BLURRED behind FloatingNavigation & TransparentSearchOverlay!
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .haze(
-                        state = hazeState,
-                        style = HazeStyle(
-                            tint = Color(0x88FFFFFF),
-                            blurRadius = 26.dp,
-                            noiseFactor = 0.06f
-                        )
-                    )
-            ) {
-                AnimatedContent(
-                    targetState = currentScreen,
-                    transitionSpec = {
-                        (fadeIn(tween(170)) + slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it / 32 })
-                            .togetherWith(fadeOut(tween(120)))
-                    },
-                    label = "m1caScreen",
-                    modifier = Modifier.fillMaxSize()
-                ) { screen ->
-                    when (screen) {
-                        M1caScreen.SPLASH -> SplashScreen {
-                            val next = if (controller.config.onboardingCompleted) M1caScreen.HOME else M1caScreen.WELCOME
-                            navigateTo(next, clearStack = true)
-                        }
-                        M1caScreen.WELCOME -> WelcomeScreen(
-                            onNext = { navigateTo(M1caScreen.BROWSER_ONBOARDING) },
-                            onSkip = { controller.config.onboardingCompleted = true; navigateTo(M1caScreen.HOME, clearStack = true) }
-                        )
-                        M1caScreen.BROWSER_ONBOARDING -> BrowserOnboardingScreen(
-                            onNext = { navigateTo(M1caScreen.AGENT_ONBOARDING) },
-                            onSkip = { controller.config.onboardingCompleted = true; navigateTo(M1caScreen.HOME, clearStack = true) }
-                        )
-                        M1caScreen.AGENT_ONBOARDING -> AgentOnboardingScreen(
-                            onNext = { navigateTo(M1caScreen.PRIVACY_ONBOARDING) },
-                            onSkip = { controller.config.onboardingCompleted = true; navigateTo(M1caScreen.HOME, clearStack = true) }
-                        )
-                        M1caScreen.PRIVACY_ONBOARDING -> PrivacyOnboardingScreen(
-                            onNext = { navigateTo(M1caScreen.GET_STARTED) },
-                            onSkip = { controller.config.onboardingCompleted = true; navigateTo(M1caScreen.HOME, clearStack = true) }
-                        )
-                        M1caScreen.GET_STARTED -> GetStartedScreen(
-                            controller = controller,
-                            onLaunch = { navigateTo(M1caScreen.HOME, clearStack = true) },
-                            onBack = { goBackOrExit() }
-                        )
-                        M1caScreen.HOME -> HomeScreen(controller, ::navigateTo, ::openUrl)
-                        M1caScreen.BROWSER_VIEW -> BrowserViewScreen(controller, ::navigateTo, ::openUrl)
-                        M1caScreen.SPLIT_VIEW -> SplitViewScreen(controller) { goBackOrExit() }
-                        M1caScreen.TAB_MANAGER -> TabManagerScreen(controller, { navigateTo(M1caScreen.BROWSER_VIEW) }, ::navigateTo)
-                        M1caScreen.AI_CHAT -> AiChatScreen(controller, ::navigateTo, ::openUrl)
-                        M1caScreen.AGENT_MODE -> AgentModeScreen(controller, ::navigateTo)
-                        M1caScreen.RESEARCH_MODE -> ResearchModeScreen(controller, ::navigateTo, ::openUrl)
-                        M1caScreen.PAGE_SUMMARY -> PageSummaryScreen(controller, ::navigateTo)
-                        M1caScreen.AGENT_TASKS -> AgentTasksScreen(controller, ::navigateTo, ::openUrl)
-                        M1caScreen.PAGE_XRAY -> PageXRayScreen(controller, { goBackOrExit() }, { navigateTo(M1caScreen.ADBLOCK_SETTINGS) })
-                        M1caScreen.PRIVACY_DASHBOARD -> PrivacyDashboardScreen(controller, ::navigateTo) { goBackOrExit() }
-                        M1caScreen.ADBLOCK_SETTINGS -> AdBlockSettingsScreen(controller) { goBackOrExit() }
-                        M1caScreen.WEBSITE_PERMISSIONS -> WebsitePermissionsScreen(controller) { goBackOrExit() }
-                        M1caScreen.BOOKMARKS -> BookmarksScreen(controller, ::navigateTo, ::openUrl)
-                        M1caScreen.KNOWLEDGE_CARDS -> KnowledgeCardsScreen(controller, ::navigateTo, ::openUrl)
-                        M1caScreen.HISTORY -> HistoryScreen(controller, ::navigateTo, ::openUrl)
-                        M1caScreen.DOWNLOADS -> DownloadsScreen(controller, ::navigateTo, ::openUrl)
-                        M1caScreen.READER_MODE -> ReaderModeScreen(
-                            controller = controller,
-                            onBack = { goBackOrExit() },
-                            onOpenSummary = { navigateTo(M1caScreen.PAGE_SUMMARY) },
-                            onOpenExplore = { navigateTo(M1caScreen.BROWSER_VIEW) }
-                        )
-                        M1caScreen.SETTINGS -> SettingsScreen(controller, ::navigateTo)
+            AnimatedContent(
+                targetState = currentScreen,
+                transitionSpec = {
+                    (fadeIn(tween(170)) + slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it / 32 })
+                        .togetherWith(fadeOut(tween(120)))
+                },
+                label = "m1caScreen",
+                modifier = Modifier.fillMaxSize()
+            ) { screen ->
+                when (screen) {
+                    M1caScreen.SPLASH -> SplashScreen {
+                        val next = if (controller.config.onboardingCompleted) M1caScreen.HOME else M1caScreen.WELCOME
+                        navigateTo(next, clearStack = true)
                     }
+                    M1caScreen.WELCOME -> WelcomeScreen(
+                        onNext = { navigateTo(M1caScreen.BROWSER_ONBOARDING) },
+                        onSkip = { controller.config.onboardingCompleted = true; navigateTo(M1caScreen.HOME, clearStack = true) }
+                    )
+                    M1caScreen.BROWSER_ONBOARDING -> BrowserOnboardingScreen(
+                        onNext = { navigateTo(M1caScreen.AGENT_ONBOARDING) },
+                        onSkip = { controller.config.onboardingCompleted = true; navigateTo(M1caScreen.HOME, clearStack = true) }
+                    )
+                    M1caScreen.AGENT_ONBOARDING -> AgentOnboardingScreen(
+                        onNext = { navigateTo(M1caScreen.PRIVACY_ONBOARDING) },
+                        onSkip = { controller.config.onboardingCompleted = true; navigateTo(M1caScreen.HOME, clearStack = true) }
+                    )
+                    M1caScreen.PRIVACY_ONBOARDING -> PrivacyOnboardingScreen(
+                        onNext = { navigateTo(M1caScreen.GET_STARTED) },
+                        onSkip = { controller.config.onboardingCompleted = true; navigateTo(M1caScreen.HOME, clearStack = true) }
+                    )
+                    M1caScreen.GET_STARTED -> GetStartedScreen(
+                        controller = controller,
+                        onLaunch = { navigateTo(M1caScreen.HOME, clearStack = true) },
+                        onBack = { goBackOrExit() }
+                    )
+                    M1caScreen.HOME -> HomeScreen(controller, ::navigateTo, ::openUrl)
+                    M1caScreen.BROWSER_VIEW -> BrowserViewScreen(controller, ::navigateTo, ::openUrl)
+                    M1caScreen.SPLIT_VIEW -> SplitViewScreen(controller) { goBackOrExit() }
+                    M1caScreen.TAB_MANAGER -> TabManagerScreen(controller, { navigateTo(M1caScreen.BROWSER_VIEW) }, ::navigateTo)
+                    M1caScreen.AI_CHAT -> AiChatScreen(controller, ::navigateTo, ::openUrl)
+                    M1caScreen.AGENT_MODE -> AgentModeScreen(controller, ::navigateTo)
+                    M1caScreen.RESEARCH_MODE -> ResearchModeScreen(controller, ::navigateTo, ::openUrl)
+                    M1caScreen.PAGE_SUMMARY -> PageSummaryScreen(controller, ::navigateTo)
+                    M1caScreen.AGENT_TASKS -> AgentTasksScreen(controller, ::navigateTo, ::openUrl)
+                    M1caScreen.PAGE_XRAY -> PageXRayScreen(controller, { goBackOrExit() }, { navigateTo(M1caScreen.ADBLOCK_SETTINGS) })
+                    M1caScreen.PRIVACY_DASHBOARD -> PrivacyDashboardScreen(controller, ::navigateTo) { goBackOrExit() }
+                    M1caScreen.ADBLOCK_SETTINGS -> AdBlockSettingsScreen(controller) { goBackOrExit() }
+                    M1caScreen.WEBSITE_PERMISSIONS -> WebsitePermissionsScreen(controller) { goBackOrExit() }
+                    M1caScreen.BOOKMARKS -> BookmarksScreen(controller, ::navigateTo, ::openUrl)
+                    M1caScreen.KNOWLEDGE_CARDS -> KnowledgeCardsScreen(controller, ::navigateTo, ::openUrl)
+                    M1caScreen.HISTORY -> HistoryScreen(controller, ::navigateTo, ::openUrl)
+                    M1caScreen.DOWNLOADS -> DownloadsScreen(controller, ::navigateTo, ::openUrl)
+                    M1caScreen.READER_MODE -> ReaderModeScreen(
+                        controller = controller,
+                        onBack = { goBackOrExit() },
+                        onOpenSummary = { navigateTo(M1caScreen.PAGE_SUMMARY) },
+                        onOpenExplore = { navigateTo(M1caScreen.BROWSER_VIEW) }
+                    )
+                    M1caScreen.SETTINGS -> SettingsScreen(controller, ::navigateTo)
                 }
             }
 
-            // REAL iPhone-Grade Backdrop Blur Floating Navigation Dock!
+            // Zero-Glitch Adaptive iPhone Frosted Glass Floating Navigation Dock
             val showNav = currentScreen.showFloatingNav &&
                 !controller.isSearchOverlayOpen &&
                 !(currentScreen == M1caScreen.BROWSER_VIEW && controller.immersiveMode)
@@ -277,12 +259,11 @@ fun M1caApp(
                             M1caNavTab.SETTINGS -> M1caScreen.SETTINGS
                         }
                         navigateTo(dest)
-                    },
-                    hazeState = hazeState
+                    }
                 )
             }
 
-            // REAL iPhone Backdrop-Blurred Transparent Search Overlay!
+            // Zero-Glitch Translucent Frosted Search Overlay
             AnimatedVisibility(
                 visible = controller.isSearchOverlayOpen,
                 enter = fadeIn(tween(170)) + slideInVertically(spring(0.84f, Spring.StiffnessMedium)) { -it / 16 },
@@ -291,7 +272,6 @@ fun M1caApp(
             ) {
                 TransparentSearchOverlay(
                     controller = controller,
-                    hazeState = hazeState,
                     onOpenUrl = ::openUrl,
                     onAskAi = { prompt ->
                         controller.sendAiChat(prompt)

@@ -363,6 +363,12 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(8.dp))
         GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
+            GlassToggle(
+                checked = controller.isDarkMode,
+                onCheckedChange = { controller.setDarkMode(it) },
+                title = "Dark Mode",
+                subtitle = "Midnight navy & frosted ice glass theme"
+            )
             GlassToggle(smartDark, { smartDark = it; cfg.smartWebDarkMode = it; controller.applyPrivacySettings(false) }, title = "Smart Web Dark Mode", subtitle = "Automatically darken bright white sites")
             GlassToggle(bionicDefault, { bionicDefault = it; cfg.bionicReadingEnabled = it; controller.bumpConfigRevision() }, title = "Bionic Reading by Default", subtitle = "Bold word anchors for 2× faster reading")
         }

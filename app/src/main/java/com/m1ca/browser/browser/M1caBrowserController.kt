@@ -51,6 +51,7 @@ import com.m1ca.browser.data.LiveFeedsEngine
 import com.m1ca.browser.data.TabSpace
 import com.m1ca.browser.data.VibeMode
 import com.m1ca.browser.data.WeatherSnapshot
+import com.m1ca.browser.design.M1caColors
 import com.m1ca.browser.privacy.AdBlockEngine
 import com.m1ca.browser.privacy.AntiFingerprint
 import com.m1ca.browser.privacy.CosmeticFilter
@@ -129,7 +130,8 @@ class M1caBrowserController(
     private val onToast: (String) -> Unit,
     private val onAntiScreenshotToggle: (Boolean) -> Unit,
     private val onFullscreenChanged: (Boolean) -> Unit,
-    private val onRequestFileChooser: (ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams?) -> Boolean
+    private val onRequestFileChooser: (ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams?) -> Boolean,
+    private val onThemeChanged: (Boolean) -> Unit = {}
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val bgExecutor = Executors.newFixedThreadPool(2)
@@ -160,6 +162,22 @@ class M1caBrowserController(
         private set
     var vibeMode by mutableStateOf(config.vibeMode)
         private set
+    var isDarkMode by mutableStateOf(config.appDarkMode)
+        private set
+
+    fun setDarkMode(enabled: Boolean) {
+        config.appDarkMode = enabled
+        isDarkMode = enabled
+        M1caColors.setDarkMode(enabled)
+        onThemeChanged(enabled)
+        configRevision++
+    }
+
+    fun toggleDarkMode() {
+        val next = !isDarkMode
+        setDarkMode(next)
+        onToast(if (next) "Dark Mode ON" else "Light Mode ON")
+    }
 
     // Live Home Feeds (Firefox-PC style Weather + AI News)
     var weather by mutableStateOf(WeatherSnapshot(config.weatherCity, 29, "Partly Cloudy", 8, false))
@@ -1124,14 +1142,21 @@ class M1caBrowserController(
         val safeUrl = httpUrl.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         val safeReason = reason.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         val allowHref = "m1ca-allow-http://" + httpUrl.removePrefix("http://").removePrefix("HTTP://")
+        val dark = config.appDarkMode
+        val bg = if (dark) "linear-gradient(180deg,#0D1B35,#060D1B)" else "linear-gradient(180deg,#D6E8FF,#F7FAFF)"
+        val fg = if (dark) "#F3F8FF" else "#071226"
+        val sub = if (dark) "#9EB3CF" else "#475B78"
+        val cardBg = if (dark) "rgba(17,29,51,0.9)" else "rgba(255,255,255,0.88)"
+        val urlBg = if (dark) "#0A1426" else "#E8F1FF"
+        val urlFg = if (dark) "#93C5FD" else "#1D4ED8"
         return """
             <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
             <style>
-              body{background:linear-gradient(180deg,#D6E8FF,#F7FAFF);color:#071226;font-family:-apple-system,Roboto,sans-serif;padding:28px 18px;min-height:100vh;}
-              .card{max-width:420px;margin:24px auto;background:rgba(255,255,255,0.88);border:1px solid rgba(37,99,235,0.22);border-radius:22px;padding:22px;box-shadow:0 12px 32px rgba(37,99,235,0.12);}
-              .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(220,38,38,0.12);color:#DC2626;font-size:11px;font-weight:700;margin-bottom:12px;}
-              h2{font-size:18px;margin:0 0 10px;} p{font-size:13px;color:#475B78;line-height:1.55;}
-              .url{background:#E8F1FF;border:1px solid rgba(37,99,235,0.16);border-radius:10px;padding:10px;font-family:monospace;font-size:12px;color:#1D4ED8;word-break:break-all;margin:14px 0;}
+              body{background:$bg;color:$fg;font-family:-apple-system,Roboto,sans-serif;padding:28px 18px;min-height:100vh;}
+              .card{max-width:420px;margin:24px auto;background:$cardBg;border:1px solid rgba(59,130,246,0.28);border-radius:22px;padding:22px;box-shadow:0 12px 32px rgba(0,0,0,0.18);}
+              .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(220,38,38,0.16);color:#F87171;font-size:11px;font-weight:700;margin-bottom:12px;}
+              h2{font-size:18px;margin:0 0 10px;} p{font-size:13px;color:$sub;line-height:1.55;}
+              .url{background:$urlBg;border:1px solid rgba(59,130,246,0.22);border-radius:10px;padding:10px;font-family:monospace;font-size:12px;color:$urlFg;word-break:break-all;margin:14px 0;}
               a.btn{display:block;text-align:center;text-decoration:none;padding:13px;border-radius:999px;font-weight:600;font-size:13px;margin-top:10px;background:#2563EB;color:#FFFFFF;}
             </style></head><body>
               <div class="card">
@@ -1151,20 +1176,28 @@ class M1caBrowserController(
         val safeUrl = failedUrl.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         val safeReason = reason.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         val retryHref = "m1ca-retry://" + failedUrl.removePrefix("https://").removePrefix("http://")
+        val dark = config.appDarkMode
+        val bg = if (dark) "linear-gradient(180deg,#0D1B35,#060D1B)" else "linear-gradient(180deg,#D6E8FF,#F7FAFF)"
+        val fg = if (dark) "#F3F8FF" else "#071226"
+        val sub = if (dark) "#9EB3CF" else "#475B78"
+        val cardBg = if (dark) "rgba(17,29,51,0.92)" else "rgba(255,255,255,0.9)"
+        val urlBg = if (dark) "#0A1426" else "#E8F1FF"
+        val urlFg = if (dark) "#93C5FD" else "#1D4ED8"
+        val secBg = if (dark) "rgba(59,130,246,0.16)" else "#EBF3FF"
         val ddgTip = if (isDdg) {
-            "<p style=\"color:#1D4ED8;margin-top:8px;\">Catatan: DuckDuckGo sering diblokir DNS operator/ISP di Indonesia. Aktifkan Private DNS (<b>one.one.one.one</b> / <b>dns.quad9.net</b>) di Pengaturan Android, atau gunakan Google / Brave Search di bawah.</p>"
+            "<p style=\"color:$urlFg;margin-top:8px;\">Catatan: DuckDuckGo sering diblokir DNS operator/ISP di Indonesia. Aktifkan Private DNS (<b>one.one.one.one</b> / <b>dns.quad9.net</b>) di Pengaturan Android, atau gunakan Google / Brave Search di bawah.</p>"
         } else ""
         return """
             <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
             <style>
-              body{background:linear-gradient(180deg,#D6E8FF,#F7FAFF);color:#071226;font-family:-apple-system,Roboto,sans-serif;padding:28px 18px;min-height:100vh;}
-              .card{max-width:420px;margin:28px auto;background:rgba(255,255,255,0.9);border:1px solid rgba(37,99,235,0.22);border-radius:22px;padding:22px;box-shadow:0 12px 32px rgba(37,99,235,0.12);}
-              .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(37,99,235,0.12);color:#2563EB;font-size:11px;font-weight:700;margin-bottom:12px;}
-              h2{font-size:18px;margin:0 0 8px;} p{font-size:13px;color:#475B78;line-height:1.55;}
-              .url{background:#E8F1FF;border:1px solid rgba(37,99,235,0.16);border-radius:10px;padding:10px;font-family:monospace;font-size:12px;color:#1D4ED8;word-break:break-all;margin:12px 0;}
+              body{background:$bg;color:$fg;font-family:-apple-system,Roboto,sans-serif;padding:28px 18px;min-height:100vh;}
+              .card{max-width:420px;margin:28px auto;background:$cardBg;border:1px solid rgba(59,130,246,0.28);border-radius:22px;padding:22px;box-shadow:0 12px 32px rgba(0,0,0,0.18);}
+              .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(59,130,246,0.18);color:$urlFg;font-size:11px;font-weight:700;margin-bottom:12px;}
+              h2{font-size:18px;margin:0 0 8px;} p{font-size:13px;color:$sub;line-height:1.55;}
+              .url{background:$urlBg;border:1px solid rgba(59,130,246,0.22);border-radius:10px;padding:10px;font-family:monospace;font-size:12px;color:$urlFg;word-break:break-all;margin:12px 0;}
               a.btn{display:block;text-align:center;text-decoration:none;padding:12px;border-radius:999px;font-weight:600;font-size:13px;margin-top:10px;}
               .primary{background:#2563EB;color:#FFFFFF;}
-              .secondary{background:#EBF3FF;color:#071226;border:1px solid rgba(37,99,235,0.2);}
+              .secondary{background:$secBg;color:$fg;border:1px solid rgba(59,130,246,0.26);}
             </style></head><body>
               <div class="card">
                 <div class="pill">CONNECTION NOTICE</div>

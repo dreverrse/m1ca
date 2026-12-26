@@ -54,13 +54,8 @@ class MainActivity : ComponentActivity() {
         // Request highest supported display refresh rate (60/90/120/144Hz) for ultra-smooth motion
         requestHighestRefreshRate()
 
-        // Crisp dark system bar icons on our bright Blue & White Liquid Glass canvas
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = true
-            isAppearanceLightNavigationBars = true
-        }
-
         val app = application as M1caApplication
+        applySystemBarsTheme(app.privacyConfig.appDarkMode)
         applyAntiScreenshotFlag(app.privacyConfig.antiScreenshot)
         runCatching { startService(Intent(this, SessionCleanupService::class.java)) }
 
@@ -74,7 +69,8 @@ class MainActivity : ComponentActivity() {
             onToast = { msg -> Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() },
             onAntiScreenshotToggle = { enabled -> applyAntiScreenshotFlag(enabled) },
             onFullscreenChanged = { isFullscreen -> applyFullscreenSystemUi(isFullscreen) },
-            onRequestFileChooser = { callback, params -> launchFileChooser(callback, params) }
+            onRequestFileChooser = { callback, params -> launchFileChooser(callback, params) },
+            onThemeChanged = { isDark -> applySystemBarsTheme(isDark) }
         )
 
         val externalUrl = extractExternalUrl(intent)
@@ -162,6 +158,18 @@ class MainActivity : ComponentActivity() {
             pendingFileCallback = null
             callback.onReceiveValue(null)
             false
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applySystemBarsTheme(isDark: Boolean) {
+        val statusColor = if (isDark) 0xFF0D1B35.toInt() else 0xFFD4E7FF.toInt()
+        val navColor = if (isDark) 0xFF050A14.toInt() else 0xFFF5F9FF.toInt()
+        window.statusBarColor = statusColor
+        window.navigationBarColor = navColor
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !isDark
+            isAppearanceLightNavigationBars = !isDark
         }
     }
 

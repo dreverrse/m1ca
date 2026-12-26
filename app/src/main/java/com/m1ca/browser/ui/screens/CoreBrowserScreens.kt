@@ -58,9 +58,6 @@ import com.m1ca.browser.data.Bookmark
 import com.m1ca.browser.data.LiveFeedsEngine
 import com.m1ca.browser.data.TabSpace
 import com.m1ca.browser.data.VibeMode
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.hazeChild
 import com.m1ca.browser.design.DuckDuckGoLogoBadge
 import com.m1ca.browser.design.GitHubLogoBadge
 import com.m1ca.browser.design.GoogleLogoBadge
@@ -164,6 +161,17 @@ fun HomeScreen(
                 }
             }
 
+            GlassCapsule(
+                selected = false,
+                onClick = { controller.toggleDarkMode() },
+                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 7.dp)
+            ) {
+                IconsaxIcon(
+                    glyph = if (controller.isDarkMode) IconsaxGlyph.SUN else IconsaxGlyph.MOON,
+                    size = 15.dp,
+                    tint = M1caColors.SkyBlue
+                )
+            }
             GlassCapsule(
                 selected = controller.vibeMode != VibeMode.NORMAL,
                 onClick = { showVibeModal = true },
@@ -621,13 +629,12 @@ private fun CustomPinnedBookmarkTile(
 }
 
 /**
- * Transparent Blurred Search Overlay — floats with REAL iPhone backdrop blur over Home or Browser View!
+ * Zero-Glitch Translucent Frosted Search Overlay — floats cleanly over Home or Browser View!
  * Features Paste & Go clipboard detection, Google + Private search engine capsules, and instant suggestions.
  */
 @Composable
 fun TransparentSearchOverlay(
     controller: M1caBrowserController,
-    hazeState: HazeState,
     onOpenUrl: (String) -> Unit,
     onAskAi: (String) -> Unit,
     onDismiss: () -> Unit
@@ -656,19 +663,11 @@ fun TransparentSearchOverlay(
         else controller.ephemeralHistory.filter { it.title.contains(query, true) || it.url.contains(query, true) }.take(3)
     }
 
-    // Real iPhone-grade translucent frosted blue-white backdrop blur over live content!
+    // Zero-glitch translucent frosted scrim adapted to Light & Dark mode
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .hazeChild(
-                state = hazeState,
-                style = HazeStyle(
-                    tint = Color(0x9CEBF4FF),
-                    blurRadius = 28.dp,
-                    noiseFactor = 0.06f
-                )
-            )
-            .background(Color(0x55EBF4FF))
+            .background(M1caColors.SearchOverlayScrim)
             .clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss)
     ) {
         Column(
