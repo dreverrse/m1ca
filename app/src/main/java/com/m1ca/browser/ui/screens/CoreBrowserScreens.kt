@@ -607,14 +607,18 @@ fun TransparentSearchOverlay(
                             controller.config.searchEngine = engine
                             controller.bumpConfigRevision()
                         },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        contentPadding = PaddingValues(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp)
                     ) {
-                        Text(
-                            engine.displayName,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                color = if (active) M1caColors.OnWhite else M1caColors.TextPrimary
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            SearchEngineBadge(engine = engine, size = 20.dp)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                engine.displayName,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = if (active) M1caColors.OnWhite else M1caColors.TextPrimary
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }

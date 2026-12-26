@@ -49,6 +49,7 @@ import com.m1ca.browser.design.JetBrainsMonoFamily
 import com.m1ca.browser.design.M1caColors
 import com.m1ca.browser.design.M1caRadius
 import com.m1ca.browser.design.M1caSpacing
+import com.m1ca.browser.design.SearchEngineBadge
 import com.m1ca.browser.nativecore.M1caRustCore
 import com.m1ca.browser.privacy.AdBlockEngine
 import com.m1ca.browser.privacy.AuditLog
@@ -551,9 +552,13 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text(engine.displayName, style = MaterialTheme.typography.titleMedium)
-                        Text(engine.tag, style = MaterialTheme.typography.labelSmall)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        SearchEngineBadge(engine = engine, size = 28.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(engine.displayName, style = MaterialTheme.typography.titleMedium)
+                            Text(engine.tag, style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                     if (active) IconsaxIcon(IconsaxGlyph.TICK_CIRCLE, 18.dp, M1caColors.Emerald)
                 }

@@ -1,9 +1,12 @@
 package com.m1ca.browser.design
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,11 +22,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.m1ca.browser.R
 import com.m1ca.browser.privacy.SearchEngine
 import kotlin.math.PI
 import kotlin.math.cos
@@ -146,37 +152,33 @@ fun WeatherConditionIcon(
 }
 
 /**
- * Clickable Search Engine Logo Badge — renders crisp solid brand icon for every supported engine.
+ * Authentic Search Engine Brand Logos (Google, DuckDuckGo, Brave, Startpage, Qwant, Mojeek).
  */
 @Composable
 fun SearchEngineBadge(engine: SearchEngine, size: Dp = 28.dp) {
-    when (engine) {
-        SearchEngine.GOOGLE -> GoogleLogoBadge(size = size, circular = true)
-        SearchEngine.DUCKDUCKGO -> DuckDuckGoLogoBadge(size = size, circular = true)
-        SearchEngine.BRAVE -> MonogramEngineBadge("B", Color(0xFFFB542B), Color.White, size)
-        SearchEngine.STARTPAGE -> MonogramEngineBadge("S", Color(0xFF2563EB), Color.White, size)
-        SearchEngine.QWANT -> MonogramEngineBadge("Q", Color(0xFF5C46E6), Color.White, size)
-        SearchEngine.MOJEEK -> MonogramEngineBadge("M", Color(0xFF2E9E5B), Color.White, size)
+    val (resId, bgColor, insetPadding) = when (engine) {
+        SearchEngine.GOOGLE -> Triple(R.drawable.ic_engine_google, Color.White, 3.dp)
+        SearchEngine.DUCKDUCKGO -> Triple(R.drawable.ic_engine_duckduckgo, Color.White, 1.dp)
+        SearchEngine.BRAVE -> Triple(R.drawable.ic_engine_brave, Color.White, 2.5.dp)
+        SearchEngine.STARTPAGE -> Triple(R.drawable.ic_engine_startpage, Color.White, 1.dp)
+        SearchEngine.QWANT -> Triple(R.drawable.ic_engine_qwant, Color(0xFF1F2124), 0.dp)
+        SearchEngine.MOJEEK -> Triple(R.drawable.ic_engine_mojeek, Color.White, 0.dp)
     }
-}
-
-@Composable
-private fun MonogramEngineBadge(letter: String, bg: Color, fg: Color, size: Dp) {
     Box(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(bg),
+            .background(bgColor)
+            .border(0.6.dp, M1caColors.GlassBorder, CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = letter,
-            style = TextStyle(
-                fontFamily = PlusJakartaFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = (size.value * 0.48f).sp,
-                color = fg
-            )
+        Image(
+            painter = painterResource(id = resId),
+            contentDescription = engine.displayName,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(insetPadding)
         )
     }
 }
@@ -192,23 +194,14 @@ fun GoogleLogoBadge(size: Dp = 44.dp, circular: Boolean = false) {
             .border(0.6.dp, M1caColors.GlassBorder, shape),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(size * 0.56f)) {
-            val stroke = Stroke(width = this.size.width * 0.21f, cap = StrokeCap.Butt)
-            val inset = stroke.width / 2f
-            val arcSize = Size(this.size.width - stroke.width, this.size.height - stroke.width)
-            val topLeft = Offset(inset, inset)
-
-            drawArc(Color(0xFFEA4335), startAngle = 215f, sweepAngle = 100f, useCenter = false, topLeft = topLeft, size = arcSize, style = stroke)
-            drawArc(Color(0xFFFBBC05), startAngle = 140f, sweepAngle = 78f, useCenter = false, topLeft = topLeft, size = arcSize, style = stroke)
-            drawArc(Color(0xFF34A853), startAngle = 42f, sweepAngle = 102f, useCenter = false, topLeft = topLeft, size = arcSize, style = stroke)
-            drawArc(Color(0xFF4285F4), startAngle = -8f, sweepAngle = 55f, useCenter = false, topLeft = topLeft, size = arcSize, style = stroke)
-            drawLine(
-                color = Color(0xFF4285F4),
-                start = Offset(this.size.width * 0.52f, this.size.height * 0.5f),
-                end = Offset(this.size.width * 0.96f, this.size.height * 0.5f),
-                strokeWidth = stroke.width
-            )
-        }
+        Image(
+            painter = painterResource(id = R.drawable.ic_engine_google),
+            contentDescription = "Google",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(size * 0.16f)
+        )
     }
 }
 
@@ -300,33 +293,18 @@ fun DuckDuckGoLogoBadge(size: Dp = 44.dp, circular: Boolean = false) {
         modifier = Modifier
             .size(size)
             .clip(shape)
-            .background(Color(0xFFDE5833)),
+            .background(Color.White)
+            .border(0.6.dp, M1caColors.GlassBorder, shape),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(size * 0.58f)) {
-            val w = this.size.width
-            val h = this.size.height
-            drawCircle(color = Color.White, radius = w * 0.30f, center = Offset(w * 0.44f, h * 0.42f))
-            drawRoundRect(
-                color = Color.White,
-                topLeft = Offset(w * 0.26f, h * 0.52f),
-                size = Size(w * 0.36f, h * 0.40f),
-                cornerRadius = CornerRadius(w * 0.16f, w * 0.16f)
-            )
-            drawRoundRect(
-                color = Color(0xFFFBBF24),
-                topLeft = Offset(w * 0.58f, h * 0.38f),
-                size = Size(w * 0.32f, h * 0.16f),
-                cornerRadius = CornerRadius(w * 0.08f, w * 0.08f)
-            )
-            drawCircle(color = Color(0xFF1F2937), radius = w * 0.055f, center = Offset(w * 0.50f, h * 0.38f))
-            drawRoundRect(
-                color = Color(0xFF22C55E),
-                topLeft = Offset(w * 0.30f, h * 0.72f),
-                size = Size(w * 0.30f, h * 0.12f),
-                cornerRadius = CornerRadius(w * 0.06f, w * 0.06f)
-            )
-        }
+        Image(
+            painter = painterResource(id = R.drawable.ic_engine_duckduckgo),
+            contentDescription = "DuckDuckGo",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(size * 0.08f)
+        )
     }
 }
 
