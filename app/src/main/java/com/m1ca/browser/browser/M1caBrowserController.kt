@@ -1252,6 +1252,18 @@ class M1caBrowserController(
                 return true
             }
 
+            if (lower.startsWith("m1ca-tls-ok://")) {
+                val target = "https://" + rawUrl.substring("m1ca-tls-ok://".length)
+                AdBlockEngine.extractHost(target)?.let { config.sessionAllowedTlsHosts.add(it) }
+                view.loadUrl(target, AntiFingerprint.privacyHeaders(config.httpsOnly))
+                return true
+            }
+
+            if (lower.startsWith("m1ca-back://")) {
+                if (view.canGoBack()) view.goBack()
+                return true
+            }
+
             if (lower.startsWith("m1ca-google://")) {
                 val q = rawUrl.substring("m1ca-google://".length)
                 view.loadUrl(SearchEngine.GOOGLE.buildSearchUrl(q), AntiFingerprint.privacyHeaders(config.httpsOnly))
@@ -1387,15 +1399,85 @@ class M1caBrowserController(
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+            val failedUrl = error.url ?: tab.url
+            val host = AdBlockEngine.extractHost(failedUrl).orEmpty()
+
+            // Proceed only when the user accepted the risk for this host in this session.
+            if (host.isNotEmpty() && host in config.sessionAllowedTlsHosts) {
+                handler.proceed()
+                return
+            }
+
+            // A broken subresource must not replace the page with an interstitial.
+            val tabHost = AdBlockEngine.extractHost(tab.url).orEmpty()
+            if (host.isNotEmpty() && tabHost.isNotEmpty() && host != tabHost) {
+                handler.cancel()
+                return
+            }
+
             handler.cancel()
-            val fallback = tab.pendingHttpFallbackUrl
-            if (config.httpsOnly && fallback != null) {
-                tab.pendingHttpFallbackUrl = null
-                view.loadDataWithBaseURL(UrlResolver.HOME_URL, buildHttpsWarningHtml(fallback, "Untrusted TLS certificate"), "text/html", "UTF-8", null)
-            } else {
-                mainHandler.post { onToast("Blocked invalid SSL certificate") }
+            mainHandler.post {
+                val fallback = tab.pendingHttpFallbackUrl
+                val label = sslErrorLabel(error.primaryError)
+                if (config.httpsOnly && fallback != null) {
+                    tab.pendingHttpFallbackUrl = null
+                    view.loadDataWithBaseURL(UrlResolver.HOME_URL, buildHttpsWarningHtml(fallback, label), "text/html", "UTF-8", null)
+                } else {
+                    view.loadDataWithBaseURL(UrlResolver.HOME_URL, buildTlsWarningHtml(failedUrl, host, label), "text/html", "UTF-8", null)
+                }
             }
         }
+    }
+
+    private fun sslErrorLabel(code: Int): String = when (code) {
+        SslError.SSL_EXPIRED -> "expired certificate"
+        SslError.SSL_NOTYETVALID -> "certificate not yet valid"
+        SslError.SSL_IDMISMATCH -> "certificate does not match this hostname"
+        SslError.SSL_UNTRUSTED -> "issuer is not trusted"
+        SslError.SSL_DATE_INVALID -> "certificate dates are invalid"
+        SslError.SSL_INVALID -> "malformed certificate"
+        else -> "TLS handshake failed"
+    }
+
+    /**
+     * TLS interstitial. Browsers show this page with a "proceed anyway" path;
+     * without it a site whose certificate is wrong-name or expired is a dead end
+     * with only a toast. Proceeding is per session and per host.
+     */
+    private fun buildTlsWarningHtml(failedUrl: String, host: String, label: String): String {
+        fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        val safeUrl = esc(failedUrl)
+        val safeHost = esc(host)
+        val safeLabel = esc(label)
+        val proceedHref = "m1ca-tls-ok://" + failedUrl.removePrefix("https://").removePrefix("http://")
+        val dark = config.appDarkMode
+        val bg = if (dark) "#000000" else "#F2F2F7"
+        val fg = if (dark) "#FFFFFF" else "#111111"
+        val sub = if (dark) "#8E8E93" else "#6E6E73"
+        val cardBg = if (dark) "#1C1C1E" else "#FFFFFF"
+        val urlBg = if (dark) "#2C2C2E" else "#F2F2F7"
+        val accent = if (dark) "#0A84FF" else "#007AFF"
+        return """
+            <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>
+              body{background:$bg;color:$fg;font-family:-apple-system,Roboto,sans-serif;padding:28px 18px;min-height:100vh;}
+              .card{max-width:420px;margin:24px auto;background:$cardBg;border:1px solid rgba(128,128,128,0.18);border-radius:18px;padding:22px;}
+              .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(255,59,48,0.14);color:#FF3B30;font-size:11px;font-weight:700;margin-bottom:12px;}
+              h2{font-size:18px;margin:0 0 10px;} p{font-size:13px;color:$sub;line-height:1.55;}
+              .url{background:$urlBg;border-radius:10px;padding:10px;font-family:monospace;font-size:12px;color:$accent;word-break:break-all;margin:14px 0;}
+              a.btn{display:block;text-align:center;text-decoration:none;padding:13px;border-radius:999px;font-weight:600;font-size:13px;margin-top:10px;background:$accent;color:#FFFFFF;}
+              a.ghost{display:block;text-align:center;text-decoration:none;padding:13px;border-radius:999px;font-weight:600;font-size:13px;margin-top:10px;background:$urlBg;color:$fg;}
+            </style></head><body>
+              <div class="card">
+                <div class="pill">NOT SECURE</div>
+                <h2>Certificate problem on $safeHost</h2>
+                <p>$safeLabel. m1ca did not open this page because the connection could not be verified.</p>
+                <div class="url">$safeUrl</div>
+                <a class="btn" href="$proceedHref">Continue anyway (this session only)</a>
+                <a class="ghost" href="m1ca-back://">Go back</a>
+              </div>
+            </body></html>
+        """.trimIndent()
     }
 
     private fun createWebChromeClient(tab: BrowserTabItem): WebChromeClient = object : WebChromeClient() {

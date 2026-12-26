@@ -12,6 +12,9 @@ class PrivacyConfig(context: Context) {
 
     val sessionAllowedHttpHosts: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    /** Hosts the user chose to open despite a TLS error — this session only. */
+    val sessionAllowedTlsHosts: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     var onboardingCompleted: Boolean
         get() = prefs.getBoolean("onboarding_done", false)
         set(v) = prefs.edit().putBoolean("onboarding_done", v).apply()
@@ -147,6 +150,7 @@ class PrivacyConfig(context: Context) {
 
     fun clearSessionOverrides() {
         sessionAllowedHttpHosts.clear()
+        sessionAllowedTlsHosts.clear()
         sessionConfirmedByokHosts.clear()
     }
 }
