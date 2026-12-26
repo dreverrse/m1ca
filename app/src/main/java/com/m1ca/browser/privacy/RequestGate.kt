@@ -87,6 +87,7 @@ object RequestGate {
         "www.wired.com",
         "api.open-meteo.com",
         "get.geojs.io",
+        "ipwho.is",
         "ipapi.co",
         "ipinfo.io"
     )

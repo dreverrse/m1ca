@@ -101,14 +101,37 @@ object LiveFeedsEngine {
             null
         }
         // Fallback: geojs.io
-        return runCatching {
+        runCatching {
             val raw = httpGet("https://get.geojs.io/v1/ip/geo.json") ?: return@runCatching null
             val obj = JSONObject(raw)
             val city = obj.optString("city", "").ifBlank { obj.optString("region", "") }.trim()
             val lat = obj.optString("latitude", "").toDoubleOrNull()
             val lon = obj.optString("longitude", "").toDoubleOrNull()
-            if (city.isNotEmpty() && lat != null && lon != null) CityPreset(city, lat, lon) else null
-        }.getOrNull()
+            if (city.isNotEmpty() && lat != null && lon != null) return CityPreset(city, lat, lon)
+            null
+        }
+        // Fallback: ipinfo.io — city/region plus "loc": "lat,lon"
+        runCatching {
+            val raw = httpGet("https://ipinfo.io/json") ?: return@runCatching null
+            val obj = JSONObject(raw)
+            val city = obj.optString("city", "").ifBlank { obj.optString("region", "") }.trim()
+            val loc = obj.optString("loc", "").split(",")
+            val lat = loc.getOrNull(0)?.toDoubleOrNull()
+            val lon = loc.getOrNull(1)?.toDoubleOrNull()
+            if (city.isNotEmpty() && lat != null && lon != null) return CityPreset(city, lat, lon)
+            null
+        }
+        // Fallback: ipapi.co — numeric latitude/longitude
+        runCatching {
+            val raw = httpGet("https://ipapi.co/json/") ?: return@runCatching null
+            val obj = JSONObject(raw)
+            val city = obj.optString("city", "").ifBlank { obj.optString("region", "") }.trim()
+            val lat = obj.optDouble("latitude", Double.NaN)
+            val lon = obj.optDouble("longitude", Double.NaN)
+            if (city.isNotEmpty() && !lat.isNaN() && !lon.isNaN()) return CityPreset(city, lat, lon)
+            null
+        }
+        return null
     }
 
     fun fetchWeather(cityName: String): WeatherSnapshot {
