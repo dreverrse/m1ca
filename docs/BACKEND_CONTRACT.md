@@ -54,3 +54,40 @@ When generating a custom browser theme from a user prompt, the AI returns a sing
 - `fontStyle` accepts `"sans"`, `"serif"`, or `"mono"`.
 - Frontend automatically enforces minimum text/background contrast before applying the palette to `M1caColors` and updating Android system bar colors.
 - Generated themes persist locally in `m1ca_ai_themes.json` (`AiThemeStore`) and can be switched or reset to Default Light/Dark at any time.
+
+---
+
+## 4. Ownership — two agents, one repo
+
+The split is by directory, not by feature. Neither side edits the other's tree.
+
+| Area | Paths | Owner |
+|---|---|---|
+| Frontend / UI | `ui/`, `design/`, `res/drawable/`, `res/mipmap-*/`, `res/values/` | Antigravity (`agy`) |
+| Backend / Privacy / Rust | `privacy/`, `nativecore/`, `download/`, `data/`, `ai/`, `browser/`, `rust/`, `AndroidManifest.xml` | Hermes |
+| Shared contract | `docs/BACKEND_CONTRACT.md`, controller public surface | append-only, both |
+
+### Invariants the backend holds
+
+1. **One door for the network.** Only four files may call `openConnection()` or construct an `HttpURLConnection`: `privacy/BlocklistUpdater.kt`, `download/TurboDownloadManager.kt`, `data/LiveFeedsEngine.kt`, `ai/M1caAiEngine.kt`. CI runs a grep gate on every push and fails if a fifth file appears. Every other request must go through `RequestGate.decide(...)`.
+2. **The UI never opens a socket.** Not in a composable, not in a screen, not in a ViewModel.
+3. **Native handle is a resource.** The Rust blocklist trie is compiled once behind an `Int` handle (`M1caRustCore.blocklistCreate`) and released when replaced. Never compile per request.
+4. **Silence is failure.** Every native entry point returns `null` when the `.so` is missing and the Kotlin fallback takes over. `verifyNativeLibs` fails the CI build when `libm1ca_core.so` is absent for either ABI.
+
+### Breaking-change rule
+
+A symbol the UI references is a contract. Before renaming or removing anything the frontend calls, update this document in the same commit:
+
+- every `controller.*` member used under `ui/`
+- every `adBlockEngine.*` method used under `ui/`
+- every `config.*` field read under `ui/`
+
+Current count: 89 controller members, 8 engine methods, 9 config fields. A rename without a doc update is a broken build on the other side of the wall — the frontend session and this one do not share memory, only this file.
+
+### When the UI needs a new backend capability
+
+1. Frontend adds the call site and the symbol name it expects.
+2. Backend implements it behind `RequestGate` (if it touches the network) and records it in `AuditLog`.
+3. Add one line to sections 1–3 of this document.
+
+No verbal handoff — if it is not in this file, it did not happen.
