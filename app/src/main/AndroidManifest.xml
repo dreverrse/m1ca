@@ -81,5 +81,16 @@
                 <action android:name="android.net.VpnService" />
             </intent-filter>
         </service>
+
+        <!-- Full tunnel (all IPv4). Same consent dialog; only one VPN can run,
+             so starting this replaces the DNS-only tunnel. -->
+        <service
+            android:name=".privacy.TunnelVpnService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

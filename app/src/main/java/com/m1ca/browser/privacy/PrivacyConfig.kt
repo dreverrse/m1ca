@@ -147,6 +147,11 @@ class PrivacyConfig(context: Context) {
         get() = prefs.getString("open_tabs_json", "") ?: ""
         set(v) = prefs.edit().putString("open_tabs_json", v).apply()
 
+    /** Queued downloads snapshot: [{id,url,fileName,mimeType}] resumed on next launch. */
+    var pendingDownloadsJson: String
+        get() = prefs.getString("pending_downloads_json", "") ?: ""
+        set(v) = prefs.edit().putString("pending_downloads_json", v).apply()
+
     /**
      * Hosts the user has explicitly approved for a BYOK endpoint this session.
      * In memory only: a pasted endpoint must be re-confirmed after a restart.

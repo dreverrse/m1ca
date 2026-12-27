@@ -86,6 +86,7 @@ build_apk:
       app/src/main/java/com/m1ca/browser/privacy/PageDryRun.kt
       app/src/main/java/com/m1ca/browser/privacy/DnsProbe.kt
       app/src/main/java/com/m1ca/browser/privacy/DohDnsService.kt
+      app/src/main/java/com/m1ca/browser/privacy/TunnelVpnService.kt
       app/src/main/java/com/m1ca/browser/download/TurboDownloadManager.kt
       app/src/main/java/com/m1ca/browser/data/LiveFeedsEngine.kt
       app/src/main/java/com/m1ca/browser/ai/M1caAiEngine.kt

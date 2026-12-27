@@ -195,6 +195,25 @@ Limits: IPv4 DNS packets only (the tun advertises an IPv4 resolver, so that is w
 
 **Tab freezing:** background tabs beyond 4 live WebViews are destroyed (`tab.frozen = true`, URL kept) and rebuilt on `selectTab` via `thawTab()`. `BrowserTabItem.webView` is now `var`; UI must render from the tab's current `webView` each recomposition (not cache the old reference).
 
+---
+
+## 11. The deferred list, done
+
+| Item | Status | Entry points |
+|---|---|---|
+| URL lookalike guard | done | `controller.guardNavigation(url)` → `Boolean`, `controller.urlWarning: UrlGuard.Verdict?(host, risk, matchedBrand, note)`, `dismissUrlWarning()` |
+| Real containers | done | `containers()`, `createContainer(name, color, ephemeral)`, `deleteContainer(id)`, `assignActiveTabToContainer(id)`, `openInNewContainerTab(url, id)`; tab field `containerId` |
+| Boosts (per-site CSS/JS) | done | `addBoost(host, css, js)`, `removeBoost(id)`, `setBoostEnabled(id, on)`, `boostsFor(host)`, `reapplyBoostsInActiveTab()` |
+| Per-tab mute | done | `toggleMuteActiveTab(): Boolean`, `isActiveTabMuted()`; tab field `muted` |
+| Download persistence | done | queue mirrored to `config.pendingDownloadsJson`, `resumePersistedQueue()` on init |
+| Privacy report export | done | `controller.buildPrivacyReport(): String` |
+| Reload / stop | done | `reloadActiveTab()`, `stopLoadingActiveTab()`, `isActiveTabLoading()` |
+| Full tunnel VPN | **partial by design** | `tunnelConsentIntent()`, `startTunnel()`, `stopTunnel()`, `isTunnelActive()` |
+| Account sync | **not implemented** — needs a server and an account; nothing was faked |
+| WebExtension support | **not possible** on WebView |
+
+**Full tunnel honesty:** `TunnelVpnService` holds the VPN slot, takes all IPv4 traffic, answers DNS through DoH and opens protected TCP sockets for outbound connections. It does not rewrite packets back into the tun (that needs full TCP sequence tracking); a half-done forwarder would corrupt streams, so that path is not shipped. Use it to hold the slot and observe connections, not as a proxy to a remote exit.
+
 **Frontend wired — Antigravity:**
 - **Multimodal AI (§6)**: `AiChatScreen` now reads/compresses images & binary attachments asynchronously up to `M1caAiEngine.MAX_ATTACHMENT_BYTES` (4 MB) and dispatches via `controller.sendAiChatWithAttachment(...)` for OpenAI/Claude/Gemini/Hermes Vision while preserving text extraction for source/text files.
 - **DevTools CDP (§7)**: `PageXRayScreen` → `DevTools` tab wires `enableDevTools`, `devToolsDomTree`, `devToolsComputedStyle` (filterable), `devToolsEvaluate` (CDP Runtime REPL with Page JS fallback), and `devToolsNetworkCookies`, with strict `disableDevTools()` cleanup on tab switch and `DisposableEffect.onDispose`.

@@ -60,6 +60,8 @@ import com.m1ca.browser.download.TurboDownloadManager
 import com.m1ca.browser.privacy.AdBlockEngine
 import com.m1ca.browser.privacy.AntiFingerprint
 import com.m1ca.browser.privacy.AuditLog
+import com.m1ca.browser.privacy.BoostStore
+import com.m1ca.browser.privacy.ContainerStore
 import com.m1ca.browser.privacy.CosmeticFilter
 import com.m1ca.browser.privacy.CredentialStore
 import com.m1ca.browser.privacy.DevToolsBridge
@@ -78,6 +80,8 @@ import com.m1ca.browser.privacy.SitePermissions
 import com.m1ca.browser.privacy.StreamAdShield
 import com.m1ca.browser.privacy.TabIdentity
 import com.m1ca.browser.privacy.ThirdPartyMap
+import com.m1ca.browser.privacy.TunnelVpnService
+import com.m1ca.browser.privacy.UrlGuard
 import com.m1ca.browser.privacy.UrlResolver
 import com.m1ca.browser.privacy.VideoDetector
 import com.m1ca.browser.privacy.UrlSanitizer
@@ -116,6 +120,10 @@ class BrowserTabItem(
     var frozen: Boolean = false
     var frozenUrl: String? = null
     var frozenTitle: String = "New Tab"
+    /** Container profile this tab belongs to (see ContainerStore). */
+    var containerId: String = ContainerStore.DEFAULT_ID
+    /** Per-tab audio mute, kept across tab switches. */
+    var muted: Boolean = false
 
     fun flushDeferredLoadIfAttached() {
         val target = deferredLoadUrl ?: return
@@ -294,6 +302,161 @@ class M1caBrowserController(
         adBlockProvider = { adBlockEngine }
     )
 
+    /** Per-site CSS/JS the user owns. */
+    val boostStore = BoostStore(context)
+
+    /** Container profiles (separate identity namespaces). */
+    val containerStore = ContainerStore(context)
+
+    // -----------------------------------------------------------------------
+    // URL guard, containers, boosts, mute, full tunnel, privacy export
+    // -----------------------------------------------------------------------
+
+    /** Non-null when the URL looks like a lookalike/phishing host; UI warns before load. */
+    var urlWarning by mutableStateOf<UrlGuard.Verdict?>(null)
+        private set
+
+    /** Called by the UI before navigating; returns true when loading should continue. */
+    fun guardNavigation(url: String, autoProceed: Boolean = false): Boolean {
+        val host = runCatching { java.net.URI(url).host }.getOrNull().orEmpty()
+        val verdict = UrlGuard.check(host)
+        urlWarning = if (verdict.warn) verdict else null
+        return !verdict.warn || autoProceed
+    }
+
+    fun dismissUrlWarning() {
+        urlWarning = null
+    }
+
+    // Containers -----------------------------------------------------------------
+
+    fun containers(): List<ContainerStore.Container> = containerStore.all()
+
+    fun createContainer(name: String, color: Int, ephemeral: Boolean = false): ContainerStore.Container =
+        containerStore.create(name, color, ephemeral)
+
+    fun deleteContainer(id: String) {
+        containerStore.remove(id)
+        tabs.forEach { if (it.containerId == id) it.containerId = ContainerStore.DEFAULT_ID }
+    }
+
+    /** Moves the active tab into another container and reloads it there. */
+    fun assignActiveTabToContainer(containerId: String) {
+        val tab = activeTab ?: return
+        tab.containerId = containerId
+        TabIdentity.forget(tab.id)
+        TabIdentity.switchTo(containerStore.saltPrefix(tab.id, containerId))
+        if (!tab.isHome) loadInputInTab(tab, tab.url)
+    }
+
+    fun openInNewContainerTab(url: String, containerId: String) {
+        val tab = createTab(initialUrl = null, switchTo = true)
+        tab.containerId = containerId
+        loadInputInTab(tab, url)
+    }
+
+    // Boosts ---------------------------------------------------------------------
+
+    fun addBoost(host: String, css: String, js: String): BoostStore.Boost? =
+        boostStore.add(host, css, js)
+
+    fun removeBoost(id: String) = boostStore.remove(id)
+
+    fun setBoostEnabled(id: String, enabled: Boolean) = boostStore.setEnabled(id, enabled)
+
+    fun boostsFor(host: String?): List<BoostStore.Boost> = boostStore.matches(host)
+
+    fun reapplyBoostsInActiveTab() {
+        val tab = activeTab ?: return
+        val js = boostStore.buildInjection(tab.currentHost)
+        if (js.isNotEmpty()) tab.webView.evaluateJavascript(js, null)
+    }
+
+    // Mute -----------------------------------------------------------------------
+
+    fun toggleMuteActiveTab(): Boolean {
+        val tab = activeTab ?: return false
+        tab.muted = !tab.muted
+        tab.webView.evaluateJavascript(
+            "document.querySelectorAll('video,audio').forEach(function(m){m.muted=${if (tab.muted) "true" else "false"};});",
+            null
+        )
+        return tab.muted
+    }
+
+    fun isActiveTabMuted(): Boolean = activeTab?.muted == true
+
+    // Full tunnel ----------------------------------------------------------------
+
+    fun tunnelConsentIntent(): Intent? = runCatching { android.net.VpnService.prepare(context) }.getOrNull()
+
+    fun startTunnel() {
+        runCatching {
+            context.startService(
+                Intent(context, TunnelVpnService::class.java).setAction(TunnelVpnService.ACTION_START)
+            )
+        }
+    }
+
+    fun stopTunnel() {
+        runCatching {
+            context.startService(
+                Intent(context, TunnelVpnService::class.java).setAction(TunnelVpnService.ACTION_STOP)
+            )
+        }
+    }
+
+    fun isTunnelActive(): Boolean = TunnelVpnService.running
+
+    // Privacy report -------------------------------------------------------------
+
+    /** Human-readable per-page privacy report: gate decisions, blocked rules, chain. */
+    fun buildPrivacyReport(): String {
+        val sb = StringBuilder()
+        val chain = AuditLog.verifyChain()
+        sb.append("m1ca privacy report\n")
+        sb.append("page: ").append(activeTab?.url ?: "—").append('\n')
+        sb.append("audit chain: ").append(if (chain.valid) "verified" else "BROKEN")
+        if (chain.truncatedAtHead) sb.append(" (oldest entries dropped)")
+        sb.append("\nentries: ").append(chain.entries).append("\n\n")
+
+        val tp = activeTab?.currentHost?.let { ThirdPartyMap.summaryFor(it) }
+        if (tp != null) {
+            sb.append("requests: ").append(tp.totalRequests)
+                .append("  third-party hosts: ").append(tp.thirdPartyHosts)
+                .append("  blocked hosts: ").append(tp.blockedHosts).append('\n')
+            tp.rows.take(40).forEach { row ->
+                sb.append(if (row.isThirdParty) "  3p " else "  1p ")
+                    .append(if (row.blocked) "BLOCK " else "allow ")
+                    .append(row.host).append(" x").append(row.count).append('\n')
+            }
+            sb.append('\n')
+        }
+        sb.append("gate decisions (recent):\n").append(PageInspector.networkSummary(activeTab?.id.orEmpty()))
+        sb.append("\n\nsession: ads blocked ").append(sessionAdsBlocked)
+            .append(", params stripped ").append(sessionParamsStripped)
+            .append(", https upgrades ").append(sessionHttpsUpgrades)
+        return sb.toString()
+    }
+
+    // Reload / error recovery ----------------------------------------------------
+
+    fun reloadActiveTab() {
+        val tab = activeTab ?: return
+        if (tab.isHome) return
+        if (tab.frozen) {
+            thawTab(tab)
+            return
+        }
+        tab.webView.reload()
+    }
+
+    fun stopLoadingActiveTab() {
+        activeTab?.webView?.stopLoading()
+    }
+
+    fun isActiveTabLoading(): Boolean = (activeTab?.progress ?: 0) in 1..99
+
     // Library stores
     val bookmarks = mutableStateListOf<Bookmark>()
     val ephemeralHistory = mutableStateListOf<HistoryEntry>()
@@ -346,6 +509,7 @@ class M1caBrowserController(
         if (!restoreOpenTabs()) {
             createTab(initialUrl = null, space = TabSpace.FOCUS, switchTo = true)
         }
+        turboDownloader.resumePersistedQueue()
         refreshHomeFeeds()
     }
 
@@ -583,6 +747,10 @@ class M1caBrowserController(
             TabIdentity.switchTo(tabs[index].id)
             val tab = tabs[index]
             if (tab.frozen) thawTab(tab)
+            tab.webView.evaluateJavascript(
+                "document.querySelectorAll('video,audio').forEach(function(m){m.muted=${if (tab.muted) "true" else "false"};});",
+                null
+            )
             refreshPageSnapshot()
             freezeIdleTabsLater()
         }
@@ -1697,6 +1865,9 @@ class M1caBrowserController(
                         } else emptyList()
                     }
                     startLoginCapturePolling(tab)
+                    // User-owned per-site CSS/JS (Boosts), applied last so they win.
+                    val boostJs = boostStore.buildInjection(tab.currentHost)
+                    if (boostJs.isNotEmpty()) view.evaluateJavascript(boostJs, null)
                     if (config.smartWebDarkMode) {
                         view.evaluateJavascript(CosmeticFilter.SMART_DARK_ENABLE_JS, null)
                     }

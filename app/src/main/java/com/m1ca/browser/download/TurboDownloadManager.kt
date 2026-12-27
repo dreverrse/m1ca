@@ -202,12 +202,52 @@ class TurboDownloadManager(
         return task
     }
 
+    /** Mirrors the active download queue so a killed app resumes instead of losing it. */
+    private fun persistQueue() {
+        val cfg = configProvider() ?: return
+        runCatching {
+            val arr = org.json.JSONArray()
+            for (t in tasks) {
+                if (t.state != TurboDownloadState.DOWNLOADING &&
+                    t.state != TurboDownloadState.CONNECTING &&
+                    t.state != TurboDownloadState.PAUSED
+                ) continue
+                arr.put(
+                    org.json.JSONObject()
+                        .put("id", t.id)
+                        .put("url", t.url)
+                        .put("fileName", t.fileName)
+                        .put("mimeType", t.mimeType)
+                )
+            }
+            cfg.pendingDownloadsJson = arr.toString()
+        }
+    }
+
+    /** Re-enqueues downloads that were active when the app was last killed. */
+    fun resumePersistedQueue() {
+        val cfg = configProvider() ?: return
+        val raw = cfg.pendingDownloadsJson
+        if (raw.isBlank()) return
+        runCatching {
+            val arr = org.json.JSONArray(raw)
+            for (i in 0 until arr.length().coerceAtMost(6)) {
+                val o = arr.optJSONObject(i) ?: continue
+                val url = o.optString("url")
+                if (url.isBlank()) continue
+                enqueue(rawUrl = url, mimeType = o.optString("mimeType").ifBlank { null })
+            }
+        }
+        cfg.pendingDownloadsJson = ""
+    }
+
     fun pause(id: String) {
         val task = tasks.firstOrNull { it.id == id } ?: return
         task.pausedFlag.set(true)
         task.state = TurboDownloadState.PAUSED
         task.speedBytesPerSec = 0L
         task.statusNote = "Paused"
+        persistQueue()
     }
 
     fun resume(id: String) {
@@ -303,6 +343,7 @@ class TurboDownloadManager(
     }
 
     fun shutdown() {
+        persistQueue()
         activeTasks.values.forEach { it.cancelledFlag.set(true) }
         activeTasks.clear()
         runCatching { coordinatorExecutor.shutdownNow() }
