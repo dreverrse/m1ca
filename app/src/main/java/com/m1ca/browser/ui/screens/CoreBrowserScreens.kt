@@ -83,6 +83,8 @@ import com.m1ca.browser.design.SearchEngineBadge
 import com.m1ca.browser.design.SmokedGlassBox
 import com.m1ca.browser.design.WeatherConditionIcon
 import com.m1ca.browser.design.springClickable
+import com.m1ca.browser.design.tr
+import com.m1ca.browser.privacy.ContainerStore
 import com.m1ca.browser.privacy.PageDryRun
 import com.m1ca.browser.privacy.SearchEngine
 import com.m1ca.browser.privacy.TabIdentity
@@ -868,6 +870,9 @@ fun BrowserViewScreen(
     val density = LocalDensity.current
     val isKeyboardOpen = WindowInsets.ime.getBottom(density) > 0
     var showToolsSheet by remember { mutableStateOf(false) }
+    var showBoostSheet by remember { mutableStateOf(false) }
+    var showContainerSheet by remember { mutableStateOf(false) }
+    var muteUiTick by remember { mutableStateOf(0) }
 
     Column(
         modifier = Modifier
@@ -888,10 +893,12 @@ fun BrowserViewScreen(
                 tabCount = controller.tabs.size,
                 canGoBack = tab?.canGoBack ?: false,
                 zapModeActive = controller.zapModeActive,
+                isLoading = controller.isActiveTabLoading(),
                 onBack = { controller.goBack() },
                 onHome = { onNavigate(M1caScreen.HOME) },
                 onAddressClick = { controller.isSearchOverlayOpen = true },
-                onReload = { controller.reloadActiveTab() },
+                onReload = { controller.reloadActiveTabRobust() },
+                onStop = { controller.stopLoadingActiveTab() },
                 onShieldClick = {
                     controller.refreshPageSnapshot()
                     onNavigate(M1caScreen.PAGE_XRAY)
@@ -1105,19 +1112,23 @@ fun BrowserViewScreen(
     if (showToolsSheet) {
         val isSaved = tab != null && !tab.isHome && controller.isUrlBookmarked(tab.url)
         val siteAllowed = controller.adBlockEngine.isSiteAllowed(tab?.currentHost)
+        val isMuted = remember(muteUiTick, tab?.id) { controller.isActiveTabMuted() }
+        val activeContainer = remember(tab?.containerId) { controller.containerStore.find(tab?.containerId) }
 
-        GlassBottomSheet(title = "m1ca Page Tools", onDismiss = { showToolsSheet = false }) {
+        GlassBottomSheet(title = tr("Alat Halaman m1ca", "m1ca Page Tools"), onDismiss = { showToolsSheet = false }) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ToolTile("Reload", IconsaxGlyph.REFRESH, Modifier.weight(1f)) {
-                    showToolsSheet = false; controller.reloadActiveTab()
+                ToolTile(tr("Muat Ulang", "Reload"), IconsaxGlyph.REFRESH, Modifier.weight(1f)) {
+                    showToolsSheet = false; controller.reloadActiveTabRobust()
                 }
-                ToolTile(if (isSaved) "Saved" else "Bookmark", IconsaxGlyph.BOOKMARK, Modifier.weight(1f)) {
+                ToolTile(if (isSaved) tr("Tersimpan", "Saved") else "Bookmark", IconsaxGlyph.BOOKMARK, Modifier.weight(1f)) {
                     showToolsSheet = false; controller.toggleBookmarkForActiveTab()
                 }
-                ToolTile("Clip Card", IconsaxGlyph.NOTE_FAVORITE, Modifier.weight(1f)) {
-                    showToolsSheet = false; controller.clipActivePageToKnowledgeCard()
+                ToolTile(if (isMuted) tr("Bunyikan", "Unmute") else tr("Bisukan", "Mute"), if (isMuted) IconsaxGlyph.VOLUME_HIGH else IconsaxGlyph.VOLUME_SLASH, Modifier.weight(1f)) {
+                    controller.toggleMuteActiveTab()
+                    muteUiTick++
+                    showToolsSheet = false
                 }
-                ToolTile("Share", IconsaxGlyph.SHARE, Modifier.weight(1f)) {
+                ToolTile(tr("Bagikan", "Share"), IconsaxGlyph.SHARE, Modifier.weight(1f)) {
                     showToolsSheet = false
                     tab?.let { controller.shareCleanUrl(it.url, it.title) }
                 }
@@ -1134,43 +1145,53 @@ fun BrowserViewScreen(
                     controller.refreshPageSnapshot()
                     onNavigate(M1caScreen.PAGE_XRAY)
                 }
-                ToolTile("Reader", IconsaxGlyph.BOOK, Modifier.weight(1f)) {
+                ToolTile(tr("Mode Baca", "Reader"), IconsaxGlyph.BOOK, Modifier.weight(1f)) {
                     showToolsSheet = false
                     controller.refreshPageSnapshot()
                     onNavigate(M1caScreen.READER_MODE)
                 }
-                ToolTile("Ask AI", IconsaxGlyph.DOCUMENT_TEXT, Modifier.weight(1f)) {
+                ToolTile(tr("Tanya AI", "Ask AI"), IconsaxGlyph.CPU, Modifier.weight(1f)) {
                     showToolsSheet = false
                     controller.refreshPageSnapshot()
-                    controller.sendAiChat("Check clickbait & summarize")
                     onNavigate(M1caScreen.AI_CHAT)
                 }
             }
             Spacer(Modifier.height(10.dp))
-            SheetRow("Go to Home", IconsaxGlyph.HOME) {
+            SheetRow(tr("Ke Beranda", "Go to Home"), IconsaxGlyph.HOME) {
                 showToolsSheet = false
                 onNavigate(M1caScreen.HOME)
             }
-            SheetRow("Downloads (Turbo IDM)", IconsaxGlyph.DOWNLOAD) {
+            SheetRow(tr("Unduhan (Turbo IDM)", "Downloads (Turbo IDM)"), IconsaxGlyph.DOWNLOAD) {
                 showToolsSheet = false
                 onNavigate(M1caScreen.DOWNLOADS)
             }
-            SheetRow("Inspect Element (DevTools)", IconsaxGlyph.CODE) {
+            SheetRow(
+                "${tr("Container Profil", "Container Profile")}: ${activeContainer?.name ?: "Personal"}",
+                IconsaxGlyph.LAYER
+            ) {
+                showToolsSheet = false
+                showContainerSheet = true
+            }
+            SheetRow(tr("Site Boosts (CSS/JS Situs)", "Site Boosts (Per-Site CSS/JS)"), IconsaxGlyph.BRUSH) {
+                showToolsSheet = false
+                showBoostSheet = true
+            }
+            SheetRow(tr("Inspeksi Elemen (DevTools)", "Inspect Element (DevTools)"), IconsaxGlyph.CODE) {
                 showToolsSheet = false
                 controller.activateInspectMode()
             }
             SheetRow(
-                if (controller.zapModeActive) "Element Zapper: ON (Tap to stop)" else "Element Zapper (Erase Ads)",
+                if (controller.zapModeActive) tr("Element Zapper: AKTIF", "Element Zapper: ON") else tr("Element Zapper (Hapus Iklan)", "Element Zapper (Erase Ads)"),
                 IconsaxGlyph.FLASH
             ) {
                 showToolsSheet = false
                 controller.toggleZapMode()
             }
-            SheetRow("Find in Page", IconsaxGlyph.SEARCH) {
+            SheetRow(tr("Cari di Halaman", "Find in Page"), IconsaxGlyph.SEARCH) {
                 showToolsSheet = false; controller.isFindBarVisible = true
             }
             SheetRow(
-                if (controller.config.smartWebDarkMode) "Smart Web Dark Mode: ON" else "Smart Web Dark Mode: OFF",
+                if (controller.config.smartWebDarkMode) tr("Mode Gelap Web: AKTIF", "Smart Web Dark Mode: ON") else tr("Mode Gelap Web: MATI", "Smart Web Dark Mode: OFF"),
                 IconsaxGlyph.MOON
             ) {
                 showToolsSheet = false
@@ -1178,28 +1199,28 @@ fun BrowserViewScreen(
                 controller.applyPrivacySettings(reloadActive = false)
             }
             SheetRow(
-                if (controller.immersiveMode) "Exit Immersive Mode" else "Immersive Fullscreen Reading",
+                if (controller.immersiveMode) tr("Keluar Layar Penuh", "Exit Immersive Mode") else tr("Baca Layar Penuh", "Immersive Fullscreen Reading"),
                 IconsaxGlyph.MAXIMIZE
             ) {
                 showToolsSheet = false; controller.toggleImmersiveMode()
             }
             if (tab != null && !tab.isHome && !tab.currentHost.isNullOrBlank()) {
                 SheetRow(
-                    if (siteAllowed) "Re-enable AdBlock on ${tab.currentHost}" else "Whitelist ${tab.currentHost} in AdBlock",
+                    if (siteAllowed) tr("Aktifkan AdBlock di ${tab.currentHost}", "Re-enable AdBlock on ${tab.currentHost}") else tr("Izinkan ${tab.currentHost} di AdBlock", "Whitelist ${tab.currentHost} in AdBlock"),
                     IconsaxGlyph.SHIELD_TICK
                 ) {
                     showToolsSheet = false; controller.toggleAllowCurrentSite()
                 }
             }
             SheetRow(
-                if (controller.config.desktopMode) "Desktop Mode: ON" else "Desktop Mode: OFF",
+                if (controller.config.desktopMode) tr("Mode Desktop: AKTIF", "Desktop Mode: ON") else tr("Mode Desktop: MATI", "Desktop Mode: OFF"),
                 IconsaxGlyph.MONITOR
             ) {
                 showToolsSheet = false
                 controller.config.desktopMode = !controller.config.desktopMode
                 controller.applyPrivacySettings(reloadActive = true)
             }
-            SheetRow("Copy Clean URL", IconsaxGlyph.COPY) {
+            SheetRow(tr("Salin URL Bersih", "Copy Clean URL"), IconsaxGlyph.COPY) {
                 showToolsSheet = false
                 val url = tab?.url.orEmpty()
                 if (url.isNotEmpty()) {
@@ -1209,12 +1230,121 @@ fun BrowserViewScreen(
             }
             Spacer(Modifier.height(8.dp))
             GlassButton(
-                text = "Burn Session & Wipe Data",
+                text = tr("Hapus Sesi & Bersihkan Data", "Burn Session & Wipe Data"),
                 onClick = { showToolsSheet = false; controller.shredSession() },
                 glyph = IconsaxGlyph.BROOM,
                 variant = GlassButtonVariant.Danger,
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+    }
+
+    if (showContainerSheet) {
+        val containers = controller.containers()
+        GlassModal(
+            title = tr("Container Profil", "Container Profiles"),
+            subtitle = tr("Pisahkan cookie & sesi tab ini ke profil container terisolasi.", "Isolate this tab's cookies & identity inside a separate container."),
+            onDismiss = { showContainerSheet = false }
+        ) {
+            containers.forEach { c ->
+                val isCurrent = (tab?.containerId ?: ContainerStore.DEFAULT_ID) == c.id
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(M1caRadius.sm))
+                        .clickable {
+                            controller.assignActiveTabToContainer(c.id)
+                            showContainerSheet = false
+                        }
+                        .padding(vertical = 10.dp, horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.size(12.dp).clip(CircleShape).background(Color(c.color)))
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(c.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (c.ephemeral) tr("Sementara (hapus saat tutup)", "Ephemeral") else tr("Persisten", "Persistent"), style = MaterialTheme.typography.labelSmall)
+                    }
+                    if (isCurrent) IconsaxIcon(IconsaxGlyph.TICK_CIRCLE, 17.dp, M1caColors.Emerald)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            GlassButton(tr("Tutup", "Close"), { showContainerSheet = false }, Modifier.fillMaxWidth(), variant = GlassButtonVariant.SecondaryGlass)
+        }
+    }
+
+    if (showBoostSheet) {
+        val hostDefault = tab?.currentHost.orEmpty().removePrefix("www.")
+        var boostHost by remember(hostDefault) { mutableStateOf(hostDefault) }
+        var boostCss by remember { mutableStateOf("") }
+        var boostJs by remember { mutableStateOf("") }
+        val boosts = controller.boostStore.boosts.toList()
+        val boostRev = controller.boostStore.revision
+        GlassModal(
+            title = tr("Site Boosts (CSS/JS)", "Site Boosts (CSS/JS)"),
+            subtitle = tr("Ubah tampilan atau skrip situs secara permanen dengan CSS/JS milikmu.", "Customize any site with your own persistent CSS & JavaScript."),
+            onDismiss = { showBoostSheet = false }
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                GlassCapsule(selected = false, onClick = { boostCss = "body { font-size: 18px !important; line-height: 1.7 !important; }" }, contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp)) {
+                    Text(tr("Font Besar", "Larger Text"), style = MaterialTheme.typography.labelSmall)
+                }
+                GlassCapsule(selected = false, onClick = { boostCss = "[class*='cookie'],[id*='cookie'],[class*='consent']{display:none!important;}" }, contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp)) {
+                    Text(tr("Hapus Cookie Banner", "Hide Cookie Banner"), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            ModalInputField("Domain", boostHost, { boostHost = it }, "example.com")
+            Spacer(Modifier.height(8.dp))
+            ModalInputField("Custom CSS", boostCss, { boostCss = it }, "body { font-size: 18px; }")
+            Spacer(Modifier.height(8.dp))
+            ModalInputField("Custom JS (opsional)", boostJs, { boostJs = it }, "console.log('boost');")
+            Spacer(Modifier.height(10.dp))
+            GlassButton(
+                text = tr("Simpan & Terapkan", "Save & Apply"),
+                onClick = {
+                    if (boostHost.isNotBlank() && (boostCss.isNotBlank() || boostJs.isNotBlank())) {
+                        controller.addBoost(boostHost, boostCss, boostJs)
+                        controller.reapplyBoostsInActiveTab()
+                        boostCss = ""; boostJs = ""
+                    }
+                },
+                enabled = boostHost.isNotBlank() && (boostCss.isNotBlank() || boostJs.isNotBlank()),
+                glyph = IconsaxGlyph.BRUSH,
+                variant = GlassButtonVariant.PrimaryWhite,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (boosts.isNotEmpty() && boostRev >= 0) {
+                Spacer(Modifier.height(12.dp))
+                Text("${tr("BOOST AKTIF", "ACTIVE BOOSTS")} (${boosts.size})", style = MaterialTheme.typography.labelSmall)
+                Spacer(Modifier.height(6.dp))
+                boosts.forEach { b ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(b.hostPattern, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (b.enabled) tr("Aktif", "Enabled") else tr("Nonaktif", "Paused"), style = MaterialTheme.typography.labelSmall)
+                        }
+                        GlassCapsule(
+                            selected = b.enabled,
+                            onClick = {
+                                controller.setBoostEnabled(b.id, !b.enabled)
+                                controller.reapplyBoostsInActiveTab()
+                            },
+                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)
+                        ) {
+                            Text(if (b.enabled) "ON" else "OFF", style = MaterialTheme.typography.labelSmall.copy(color = if (b.enabled) M1caColors.OnWhite else M1caColors.TextSecondary))
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        IconsaxIcon(IconsaxGlyph.TRASH, 15.dp, M1caColors.Danger, Modifier.clickable { controller.removeBoost(b.id) })
+                    }
+                }
+            }
         }
     }
 }
@@ -1519,15 +1649,18 @@ fun TabManagerScreen(
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
             gridItemsIndexed(visibleTabs, key = { _, pair -> pair.second.id }) { _, (realIdx, tab) ->
-                val displayTitle = if (tab.isHome) "New Tab" else (if (tab.frozen) tab.frozenTitle else tab.title).ifBlank { tab.currentHost ?: "Tab" }
+                val displayTitle = if (tab.isHome) tr("Tab Baru", "New Tab") else (if (tab.frozen) tab.frozenTitle else tab.title).ifBlank { tab.currentHost ?: "Tab" }
                 val displayUrl = if (tab.frozen) (tab.frozenUrl ?: tab.url) else tab.url
+                val tabContainer = controller.containerStore.find(tab.containerId)
                 ChromeStyleTabCard(
                     title = displayTitle,
-                    host = if (tab.isHome) "Start Page" else (tab.currentHost ?: displayUrl),
+                    host = if (tab.isHome) tr("Halaman Awal", "Start Page") else (tab.currentHost ?: displayUrl),
                     url = displayUrl,
-                    spaceName = tab.space.label,
+                    spaceName = tabContainer?.takeIf { it.id != ContainerStore.DEFAULT_ID }?.name ?: tab.space.label,
+                    containerColor = tabContainer?.takeIf { it.id != ContainerStore.DEFAULT_ID }?.color,
                     isHome = tab.isHome,
                     isFrozen = tab.frozen,
+                    isMuted = tab.muted,
                     isActive = realIdx == controller.activeTabIndex,
                     isHttps = tab.isHttps,
                     blockedCount = tab.blockedCount,
@@ -1558,8 +1691,10 @@ private fun ChromeStyleTabCard(
     host: String,
     url: String,
     spaceName: String,
+    containerColor: Int?,
     isHome: Boolean,
     isFrozen: Boolean,
+    isMuted: Boolean,
     isActive: Boolean,
     isHttps: Boolean,
     blockedCount: Int,
@@ -1697,16 +1832,28 @@ private fun ChromeStyleTabCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = if (isFrozen) "Sleeping • $spaceName" else "$spaceName • #$identitySalt",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = JetBrainsMonoFamily,
-                        color = if (isFrozen) M1caColors.SkyBlue else M1caColors.TextMuted
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
-                )
+                ) {
+                    if (containerColor != null) {
+                        Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(Color(containerColor)))
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    if (isMuted) {
+                        IconsaxIcon(IconsaxGlyph.VOLUME_SLASH, 11.dp, M1caColors.Amber)
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(
+                        text = if (isFrozen) "Sleeping • $spaceName" else "$spaceName • #$identitySalt",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            color = if (isFrozen) M1caColors.SkyBlue else M1caColors.TextMuted
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 if (blockedCount > 0) {
                     Text(
                         text = "${blockedCount}×",

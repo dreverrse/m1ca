@@ -42,24 +42,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.m1ca.browser.ai.AiProvider
 import com.m1ca.browser.ai.M1caAiEngine
 import com.m1ca.browser.browser.M1caBrowserController
 import com.m1ca.browser.data.LiveFeedsEngine
+import com.m1ca.browser.design.AppLanguage
 import com.m1ca.browser.design.IconsaxGlyph
 import com.m1ca.browser.design.IconsaxIcon
 import com.m1ca.browser.design.JetBrainsMonoFamily
 import com.m1ca.browser.design.M1caColors
 import com.m1ca.browser.design.M1caRadius
 import com.m1ca.browser.design.M1caSpacing
+import com.m1ca.browser.design.M1caStrings
 import com.m1ca.browser.design.SearchEngineBadge
+import com.m1ca.browser.design.tr
 import com.m1ca.browser.nativecore.M1caRustCore
 import com.m1ca.browser.privacy.AdBlockEngine
 import com.m1ca.browser.privacy.AuditLog
+import com.m1ca.browser.privacy.ContainerStore
 import com.m1ca.browser.privacy.CredentialStore
 import com.m1ca.browser.privacy.PageDryRun
 import com.m1ca.browser.privacy.RequestGate
@@ -94,8 +100,10 @@ fun PrivacyDashboardScreen(
     var wipeOnBg by remember(rev) { mutableStateOf(cfg.autoWipeOnBackground) }
     var strictChecksum by remember(rev) { mutableStateOf(cfg.requireDownloadChecksum) }
     var dohActive by remember { mutableStateOf(controller.isDohDnsActive()) }
+    var tunnelActive by remember { mutableStateOf(controller.isTunnelActive()) }
     var idleMinutes by remember(rev) { mutableIntStateOf(cfg.idleWipeMinutes) }
     var showAuditModal by remember { mutableStateOf(false) }
+    var showReportModal by remember { mutableStateOf(false) }
     var confirmBurn by remember { mutableStateOf(false) }
     var dryRunInput by remember { mutableStateOf("") }
     var isDryRunning by remember { mutableStateOf(false) }
@@ -107,6 +115,7 @@ fun PrivacyDashboardScreen(
             repeat(5) {
                 delay(220)
                 dohActive = controller.isDohDnsActive()
+                tunnelActive = controller.isTunnelActive()
             }
         }
     }
@@ -123,8 +132,21 @@ fun PrivacyDashboardScreen(
         }
     }
 
+    val tunnelConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            controller.startTunnel()
+            tunnelActive = true
+            syncDohStateSoon()
+        } else {
+            tunnelActive = controller.isTunnelActive()
+        }
+    }
+
     LaunchedEffect(Unit) {
         dohActive = controller.isDohDnsActive()
+        tunnelActive = controller.isTunnelActive()
     }
 
     Column(
@@ -177,8 +199,29 @@ fun PrivacyDashboardScreen(
                         syncDohStateSoon()
                     }
                 },
-                title = "Built-in DoH DNS Tunnel",
-                subtitle = if (dohActive) "Active • dns.google / Cloudflare (m1ca only)" else "Encrypted DNS-only VPN to bypass ISP blocks"
+                title = tr("Terowongan DoH DNS Bawaan", "Built-in DoH DNS Tunnel"),
+                subtitle = if (dohActive) tr("Aktif • dns.google / Cloudflare (khusus m1ca)", "Active • dns.google / Cloudflare (m1ca only)") else tr("DNS terenkripsi untuk lewati blokir DNS ISP", "Encrypted DNS-only VPN to bypass ISP blocks")
+            )
+            GlassToggle(
+                checked = tunnelActive,
+                onCheckedChange = { wantOn ->
+                    if (wantOn) {
+                        val consent = controller.tunnelConsentIntent()
+                        if (consent != null) {
+                            tunnelConsentLauncher.launch(consent)
+                        } else {
+                            controller.startTunnel()
+                            tunnelActive = true
+                            syncDohStateSoon()
+                        }
+                    } else {
+                        controller.stopTunnel()
+                        tunnelActive = false
+                        syncDohStateSoon()
+                    }
+                },
+                title = tr("VPN Penjaga Slot (DoH + Observer)", "Full Tunnel Slot Guard"),
+                subtitle = if (tunnelActive) tr("Aktif • menahan slot VPN + DoH DNS", "Active • holding VPN slot + DoH DNS") else tr("Menahan slot VPN & memantau koneksi (bukan proxy keluar)", "Holds VPN slot & observes connections (not an exit proxy)")
             )
             GlassToggle(adBlock, { adBlock = it; cfg.adBlockEnabled = it; controller.applyPrivacySettings(true) }, title = "Ad & Tracker Blocker", subtitle = "Rust-accelerated network blocker")
             GlassToggle(httpsOnly, { httpsOnly = it; cfg.httpsOnly = it; controller.applyPrivacySettings(true) }, title = "HTTPS-Only Mode", subtitle = "Upgrade HTTP & block insecure subresources")
@@ -278,31 +321,72 @@ fun PrivacyDashboardScreen(
             chainCheck.truncatedAtHead -> "SHA-256 Verified (${chainCheck.entries} entries • oldest rotated)"
             else -> "SHA-256 Verified (${chainCheck.entries} entries)"
         }
-        NavLinkCard("Session Receipt", chainLabel, IconsaxGlyph.DOCUMENT_TEXT) {
+        NavLinkCard(tr("Bukti Sesi (Audit Chain)", "Session Receipt"), chainLabel, IconsaxGlyph.DOCUMENT_TEXT) {
             showAuditModal = true
         }
         Spacer(Modifier.height(8.dp))
-        NavLinkCard("AdBlock Settings", "Persisted custom block/allow domains + cosmetic filter", IconsaxGlyph.SHIELD_TICK) {
+        NavLinkCard(
+            tr("Ekspor Laporan Privasi", "Export Privacy Report"),
+            tr("Ringkasan pelacak, keputusan gate & rantai SHA-256", "Per-page tracker, gate & SHA-256 summary"),
+            IconsaxGlyph.SHARE
+        ) {
+            showReportModal = true
+        }
+        Spacer(Modifier.height(8.dp))
+        NavLinkCard(tr("Pengaturan AdBlock", "AdBlock Settings"), tr("Aturan domain kustom + filter kosmetik", "Persisted custom block/allow domains + cosmetic filter"), IconsaxGlyph.SHIELD_TICK) {
             onNavigate(M1caScreen.ADBLOCK_SETTINGS)
         }
         Spacer(Modifier.height(8.dp))
-        NavLinkCard("Website Permissions", "JavaScript, 3P cookies, pop-ups, autoplay & HTTP exceptions", IconsaxGlyph.LOCK) {
+        NavLinkCard(tr("Izin Situs", "Website Permissions"), tr("Kamera, mikrofon, lokasi, JS & cookie", "Camera, mic, location, JavaScript & cookies"), IconsaxGlyph.LOCK) {
             onNavigate(M1caScreen.WEBSITE_PERMISSIONS)
         }
         Spacer(Modifier.height(8.dp))
-        NavLinkCard("Live Page X-Ray", "Inspect active DOM scripts, storage & intercepted hosts", IconsaxGlyph.RADAR) {
+        NavLinkCard("Live Page X-Ray", tr("Inspeksi DOM, CDP DevTools & peta 3rd-party", "Inspect DOM, CDP DevTools & 3rd-party map"), IconsaxGlyph.RADAR) {
             controller.refreshPageSnapshot()
             onNavigate(M1caScreen.PAGE_XRAY)
         }
 
         Spacer(Modifier.height(16.dp))
         GlassButton(
-            text = "Shred Session Now",
+            text = tr("Hapus Sesi Sekarang", "Shred Session Now"),
             onClick = { confirmBurn = true },
             glyph = IconsaxGlyph.BROOM,
             variant = GlassButtonVariant.Danger,
             modifier = Modifier.fillMaxWidth()
         )
+    }
+
+    if (showReportModal) {
+        val reportText = remember { controller.buildPrivacyReport() }
+        GlassModal(
+            title = tr("Laporan Privasi m1ca", "m1ca Privacy Report"),
+            subtitle = tr("Ringkasan keputusan RequestGate & pelacak halaman aktif.", "Per-page RequestGate decisions, 3rd-party map & audit chain."),
+            onDismiss = { showReportModal = false }
+        ) {
+            Text(
+                text = reportText.take(2600),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.TextPrimary)
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassButton(tr("Salin", "Copy"), {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("m1ca privacy report", reportText))
+                    showReportModal = false
+                }, Modifier.weight(1f), glyph = IconsaxGlyph.COPY, variant = GlassButtonVariant.SecondaryGlass)
+                GlassButton(tr("Bagikan", "Share"), {
+                    runCatching {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "m1ca Privacy Report")
+                            putExtra(Intent.EXTRA_TEXT, reportText)
+                        }
+                        context.startActivity(Intent.createChooser(send, tr("Bagikan Laporan Privasi", "Share Privacy Report")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    showReportModal = false
+                }, Modifier.weight(1f), glyph = IconsaxGlyph.SHARE, variant = GlassButtonVariant.PrimaryWhite)
+            }
+        }
     }
 
     if (showAuditModal) {
@@ -591,8 +675,8 @@ private fun LockedRow(label: String, state: String) {
 }
 
 /**
- * Clean Solid iPhone Settings Screen — ZERO version clutter, ZERO Replay Onboarding,
- * with AI Theme Studio & Multi-Provider AI (OpenAI / Claude / Gemini / OpenRouter / Groq / DeepSeek / Hermes).
+ * Clean Solid iPhone Settings Screen — neatly grouped iOS sections, zero clutter,
+ * full Bahasa Indonesia / English switcher, Ask-style AI controls, Containers, Boosts, DoH DNS & Saved Logins.
  */
 @Composable
 fun SettingsScreen(
@@ -612,10 +696,17 @@ fun SettingsScreen(
     var showThreadsModal by remember { mutableStateOf(false) }
     var showCityModal by remember { mutableStateOf(false) }
     var showAiModal by remember { mutableStateOf(false) }
+    var showAiMemoryModal by remember { mutableStateOf(false) }
+    var showReadingModal by remember { mutableStateOf(false) }
+    var showBoostsModal by remember { mutableStateOf(false) }
+    var showContainersModal by remember { mutableStateOf(false) }
     var showDnsModal by remember { mutableStateOf(false) }
     var showLoginsModal by remember { mutableStateOf(false) }
     var loginsTick by remember { mutableIntStateOf(0) }
+    var containerTick by remember { mutableIntStateOf(0) }
     val savedLogins = remember(loginsTick, showLoginsModal) { CredentialStore.all(context) }
+    val containers = remember(containerTick, showContainersModal) { controller.containers() }
+    val boostsCount = controller.boostStore.boosts.size
     var smartDark by remember(rev) { mutableStateOf(cfg.smartWebDarkMode) }
     var bionicDefault by remember(rev) { mutableStateOf(cfg.bionicReadingEnabled) }
 
@@ -653,66 +744,150 @@ fun SettingsScreen(
             .padding(bottom = M1caSpacing.FloatingNavClearance)
     ) {
         Spacer(Modifier.height(18.dp))
-        Text("Settings", style = MaterialTheme.typography.displaySmall)
+        Text(tr("Pengaturan", "Settings"), style = MaterialTheme.typography.displaySmall)
 
+        // SECTION 1: UMUM & TAMPILAN
         Spacer(Modifier.height(18.dp))
-        Text("APPEARANCE & AI THEMES", style = MaterialTheme.typography.labelSmall)
+        Text(tr("UMUM & TAMPILAN", "GENERAL & APPEARANCE"), style = MaterialTheme.typography.labelSmall)
         Spacer(Modifier.height(8.dp))
         GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
-            IosGroupRow(
-                "AI Themes",
-                controller.activeAiTheme?.let { "Active: ${it.name}" } ?: "Generate, switch or reset AI themes",
-                IconsaxGlyph.BRUSH
+            // Instant 1-tap Bahasa Indonesia / English Switcher Row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                onNavigate(M1caScreen.AI_THEME_STUDIO)
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(M1caColors.SkyBlueFill),
+                    contentAlignment = Alignment.Center
+                ) {
+                    IconsaxIcon(IconsaxGlyph.GLOBAL, 16.dp, M1caColors.SkyBlue)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(tr("Bahasa", "Language"), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    Text(M1caStrings.language.displayName, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AppLanguage.entries.forEach { lang ->
+                        val active = M1caStrings.language == lang
+                        GlassCapsule(
+                            selected = active,
+                            onClick = { M1caStrings.setLanguage(context, lang) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                lang.shortLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = if (active) M1caColors.OnWhite else M1caColors.TextPrimary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            )
+                        }
+                    }
+                }
             }
             IosDivider()
             GlassToggle(
                 checked = controller.isDarkMode,
                 onCheckedChange = { controller.updateDarkMode(it) },
-                title = "Dark Mode",
-                subtitle = "Pure OLED black & iOS dark surfaces"
+                title = tr("Mode Gelap", "Dark Mode"),
+                subtitle = tr("Layar hitam OLED & permukaan iOS gelap", "Pure OLED black & dark surfaces")
             )
             IosDivider()
-            GlassToggle(smartDark, { smartDark = it; cfg.smartWebDarkMode = it; controller.applyPrivacySettings(false) }, title = "Smart Web Dark Mode", subtitle = "Automatically darken bright white sites")
-            IosDivider()
-            GlassToggle(bionicDefault, { bionicDefault = it; cfg.bionicReadingEnabled = it; controller.bumpConfigRevision() }, title = "Bionic Reading", subtitle = "Bold word anchors in Reader Mode")
-        }
-
-        Spacer(Modifier.height(16.dp))
-        Text("BROWSING & DOWNLOADS", style = MaterialTheme.typography.labelSmall)
-        Spacer(Modifier.height(8.dp))
-        GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp)) {
-            IosGroupRow("Search Engine", remember(rev) { cfg.searchEngine.displayName }, IconsaxGlyph.SEARCH) {
-                showEngineModal = true
-            }
-            IosDivider()
-            IosGroupRow("Turbo Downloader", "${remember(rev) { cfg.downloadThreads }}× parallel threads", IconsaxGlyph.DOWNLOAD) {
-                showThreadsModal = true
-            }
-            IosDivider()
-            IosGroupRow("Weather Location", "${controller.weather.city} (${controller.weather.temperatureC}°C)", IconsaxGlyph.CLOUD_SUNNY) {
-                showCityModal = true
+            IosGroupRow(
+                title = tr("Tema AI", "AI Themes"),
+                subtitle = controller.activeAiTheme?.let { "${tr("Aktif", "Active")}: ${it.name}" } ?: tr("Buat, ganti, atau reset tema AI", "Generate, switch, or reset AI themes"),
+                glyph = IconsaxGlyph.BRUSH,
+                iconTint = M1caColors.SkyBlue
+            ) {
+                onNavigate(M1caScreen.AI_THEME_STUDIO)
             }
         }
 
+        // SECTION 2: BROWSER
         Spacer(Modifier.height(16.dp))
-        Text("AI & BACKEND", style = MaterialTheme.typography.labelSmall)
+        Text("BROWSER", style = MaterialTheme.typography.labelSmall)
         Spacer(Modifier.height(8.dp))
         GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp)) {
             IosGroupRow(
-                "AI Provider & Hermes Backend",
-                if (activeProvider != AiProvider.ON_DEVICE && remember(rev) { cfg.aiApiKey.isNotBlank() }) {
-                    "${activeProvider.displayName} • ${cfg.aiModelName}"
-                } else {
-                    "On-Device (Connect OpenAI, Claude, Gemini, Hermes)"
-                },
-                IconsaxGlyph.CPU
-            ) { showAiModal = true }
+                title = tr("Mesin Pencari", "Search Engine"),
+                subtitle = remember(rev) { cfg.searchEngine.displayName },
+                glyph = IconsaxGlyph.SEARCH,
+                iconTint = M1caColors.SkyBlue
+            ) { showEngineModal = true }
+            IosDivider()
+            IosGroupRow(
+                title = tr("Pengunduh Turbo", "Turbo Downloader"),
+                subtitle = "${remember(rev) { cfg.downloadThreads }}× ${tr("koneksi paralel", "parallel threads")}",
+                glyph = IconsaxGlyph.DOWNLOAD,
+                iconTint = M1caColors.SkyBlue
+            ) { showThreadsModal = true }
+            IosDivider()
+            IosGroupRow(
+                title = tr("Lokasi Cuaca", "Weather Location"),
+                subtitle = "${controller.weather.city} • ${controller.weather.temperatureC}°C",
+                glyph = IconsaxGlyph.CLOUD_SUNNY,
+                iconTint = M1caColors.Amber
+            ) { showCityModal = true }
+            IosDivider()
+            IosGroupRow(
+                title = tr("Tampilan Web & Baca", "Web & Reading"),
+                subtitle = buildList {
+                    if (smartDark) add(tr("Gelap Web", "Web Dark"))
+                    if (bionicDefault) add("Bionic")
+                }.joinToString(" • ").ifEmpty { tr("Standar", "Default") },
+                glyph = IconsaxGlyph.BOOK,
+                iconTint = M1caColors.SkyBlue
+            ) { showReadingModal = true }
+            IosDivider()
+            IosGroupRow(
+                title = "Site Boosts (CSS/JS)",
+                subtitle = if (boostsCount == 0) tr("Kustomisasi CSS & JS per situs", "Custom CSS & JS per site") else "$boostsCount ${tr("boost tersimpan", "saved boost(s)")}",
+                glyph = IconsaxGlyph.CODE,
+                iconTint = M1caColors.SkyBlue
+            ) { showBoostsModal = true }
         }
 
+        // SECTION 3: ASISTEN AI (Ask-style)
         Spacer(Modifier.height(16.dp))
-        Text("PRIVACY & SHIELD", style = MaterialTheme.typography.labelSmall)
+        Text(tr("ASISTEN AI", "AI ASSISTANT"), style = MaterialTheme.typography.labelSmall)
+        Spacer(Modifier.height(8.dp))
+        GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp)) {
+            GlassToggle(
+                checked = M1caStrings.aiMasterEnabled,
+                onCheckedChange = { M1caStrings.setAiMasterEnabled(context, it) },
+                title = tr("Aktifkan m1ca AI", "Enable m1ca AI"),
+                subtitle = if (M1caStrings.aiMasterEnabled) tr("Chat, Agent, Riset & Vision aktif", "Chat, Agent, Research & Vision active") else tr("Semua fitur AI nonaktif", "All AI features paused")
+            )
+            IosDivider()
+            IosGroupRow(
+                title = tr("Penyedia & Model AI", "AI Provider & Model"),
+                subtitle = if (activeProvider != AiProvider.ON_DEVICE && remember(rev) { cfg.aiApiKey.isNotBlank() }) {
+                    "${activeProvider.displayName} • ${cfg.aiModelName}"
+                } else {
+                    tr("Lokal (Hubungkan OpenAI, Claude, Gemini)", "On-Device (Connect OpenAI, Claude, Gemini)")
+                },
+                glyph = IconsaxGlyph.CPU,
+                iconTint = M1caColors.SkyBlue
+            ) { showAiModal = true }
+            IosDivider()
+            IosGroupRow(
+                title = tr("Memori & Konteks AI", "AI Memory & Context"),
+                subtitle = (if (M1caStrings.aiContextAwareness) tr("Konteks aktif", "Context ON") else tr("Konteks mati", "Context OFF")) +
+                    if (M1caStrings.aiUserMemory.isNotBlank()) " • ${tr("Memori tersimpan", "Memory saved")}" else "",
+                glyph = IconsaxGlyph.NOTE_FAVORITE,
+                iconTint = M1caColors.Emerald
+            ) { showAiMemoryModal = true }
+        }
+
+        // SECTION 4: PRIVASI & JARINGAN
+        Spacer(Modifier.height(16.dp))
+        Text(tr("PRIVASI & JARINGAN", "PRIVACY & NETWORK"), style = MaterialTheme.typography.labelSmall)
         Spacer(Modifier.height(8.dp))
         GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp)) {
             GlassToggle(
@@ -733,47 +908,233 @@ fun SettingsScreen(
                         syncSettingsDohSoon()
                     }
                 },
-                title = "Built-in DoH DNS",
-                subtitle = if (dohActive) "Active • dns.google / Cloudflare (m1ca only)" else "Bypass ISP blocks (.show, DDG) via DNS-only VPN"
+                title = tr("DoH DNS Bawaan", "Built-in DoH DNS"),
+                subtitle = if (dohActive) tr("Aktif • dns.google / Cloudflare", "Active • dns.google / Cloudflare") else tr("Lewati blokir DNS ISP (khusus m1ca)", "Bypass ISP blocks (m1ca only)")
             )
             IosDivider()
             IosGroupRow(
-                "Custom Private DNS",
-                if (customDnsHost.isNotBlank()) "$customDnsName • $customDnsHost" else "System Private DNS presets & custom hostname",
-                IconsaxGlyph.GLOBAL
+                title = tr("DNS Kustom (Private DNS)", "Custom Private DNS"),
+                subtitle = if (customDnsHost.isNotBlank()) "$customDnsName • $customDnsHost" else tr("Standar Sistem", "System Default"),
+                glyph = IconsaxGlyph.GLOBAL,
+                iconTint = M1caColors.Amber
             ) { showDnsModal = true }
             IosDivider()
             IosGroupRow(
-                "Privacy Dashboard",
-                "${controller.sessionAdsBlocked} blocked • " + if (cfg.autoWipeOnBackground) "Auto-wipe ON" else "Logins & tabs saved",
-                IconsaxGlyph.SHIELD_TICK
-            ) {
-                onNavigate(M1caScreen.PRIVACY_DASHBOARD)
-            }
-            IosDivider()
-            IosGroupRow("AdBlock Settings", "${controller.adBlockEngine.builtInCount()}+ Rust rules", IconsaxGlyph.CPU) {
-                onNavigate(M1caScreen.ADBLOCK_SETTINGS)
-            }
-            IosDivider()
-            IosGroupRow(
-                "Saved Logins (AES-256)",
-                if (savedLogins.isEmpty()) "Encrypted locally in AndroidKeyStore" else "${savedLogins.size} saved account(s) • Autofill ready",
-                IconsaxGlyph.LOCK
+                title = tr("Login Tersimpan (AES-256)", "Saved Logins (AES-256)"),
+                subtitle = if (savedLogins.isEmpty()) tr("Terenkripsi di AndroidKeyStore", "Encrypted in AndroidKeyStore") else "${savedLogins.size} ${tr("akun tersimpan", "saved account(s)")}",
+                glyph = IconsaxGlyph.LOCK,
+                iconTint = M1caColors.Emerald
             ) { showLoginsModal = true }
             IosDivider()
-            IosGroupRow("Website Permissions", "Camera, Mic, Location, JS & Cookies", IconsaxGlyph.LOCK) {
-                onNavigate(M1caScreen.WEBSITE_PERMISSIONS)
-            }
+            IosGroupRow(
+                title = tr("Container Profil", "Container Profiles"),
+                subtitle = "${containers.size} ${tr("profil isolasi cookie", "isolated profile(s)")}",
+                glyph = IconsaxGlyph.LAYER,
+                iconTint = M1caColors.SkyBlue
+            ) { showContainersModal = true }
+        }
+
+        // SECTION 5: PERISAI SITUS
+        Spacer(Modifier.height(16.dp))
+        Text(tr("PERISAI SITUS", "SITE SHIELD"), style = MaterialTheme.typography.labelSmall)
+        Spacer(Modifier.height(8.dp))
+        GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp)) {
+            IosGroupRow(
+                title = tr("Dasbor Privasi & Laporan", "Privacy Dashboard & Report"),
+                subtitle = "${controller.sessionAdsBlocked} ${tr("diblokir", "blocked")} • " + if (cfg.autoWipeOnBackground) tr("Hapus otomatis AKTIF", "Auto-wipe ON") else tr("Login & tab tersimpan", "Logins & tabs saved"),
+                glyph = IconsaxGlyph.SHIELD_TICK,
+                iconTint = M1caColors.Emerald
+            ) { onNavigate(M1caScreen.PRIVACY_DASHBOARD) }
+            IosDivider()
+            IosGroupRow(
+                title = tr("AdBlock & Filter", "AdBlock & Filters"),
+                subtitle = "${controller.adBlockEngine.builtInCount()}+ ${tr("aturan Rust + YouTube Shield", "Rust rules + YouTube Shield")}",
+                glyph = IconsaxGlyph.FLASH,
+                iconTint = M1caColors.Emerald
+            ) { onNavigate(M1caScreen.ADBLOCK_SETTINGS) }
+            IosDivider()
+            IosGroupRow(
+                title = tr("Izin Situs", "Website Permissions"),
+                subtitle = tr("Kamera, mikrofon, lokasi, JS & cookie", "Camera, mic, location, JS & cookies"),
+                glyph = IconsaxGlyph.LOCK,
+                iconTint = M1caColors.SkyBlue
+            ) { onNavigate(M1caScreen.WEBSITE_PERMISSIONS) }
         }
 
         Spacer(Modifier.height(18.dp))
         GlassButton(
-            text = "Burn Session & Clear Traces",
+            text = tr("Hapus Sesi & Bersihkan Jejak", "Burn Session & Clear Traces"),
             onClick = { controller.shredSession() },
             glyph = IconsaxGlyph.BROOM,
             variant = GlassButtonVariant.Danger,
             modifier = Modifier.fillMaxWidth()
         )
+    }
+
+    if (showReadingModal) {
+        GlassModal(
+            title = tr("Tampilan Web & Baca", "Web & Reading"),
+            subtitle = tr("Sesuaikan kenyamanan membaca di semua halaman web.", "Adjust reading comfort across all websites."),
+            onDismiss = { showReadingModal = false }
+        ) {
+            GlassToggle(
+                checked = smartDark,
+                onCheckedChange = { smartDark = it; cfg.smartWebDarkMode = it; controller.applyPrivacySettings(false) },
+                title = tr("Mode Gelap Web Pintar", "Smart Web Dark Mode"),
+                subtitle = tr("Gelapkan otomatis situs berlatar putih terang", "Automatically darken bright white sites")
+            )
+            IosDivider()
+            GlassToggle(
+                checked = bionicDefault,
+                onCheckedChange = { bionicDefault = it; cfg.bionicReadingEnabled = it; controller.bumpConfigRevision() },
+                title = "Bionic Reading",
+                subtitle = tr("Tebalkan awal kata di Mode Baca agar lebih cepat", "Bold word anchors in Reader Mode")
+            )
+            Spacer(Modifier.height(12.dp))
+            GlassButton(tr("Selesai", "Done"), { showReadingModal = false }, Modifier.fillMaxWidth(), variant = GlassButtonVariant.PrimaryWhite)
+        }
+    }
+
+    if (showAiMemoryModal) {
+        var draftMem by remember { mutableStateOf(M1caStrings.aiUserMemory) }
+        GlassModal(
+            title = tr("Memori & Konteks AI", "AI Memory & Context"),
+            subtitle = tr("Instruksi lokal yang selalu diingat m1ca AI saat menjawab.", "Local preferences m1ca AI remembers across chats."),
+            onDismiss = { showAiMemoryModal = false }
+        ) {
+            GlassToggle(
+                checked = M1caStrings.aiContextAwareness,
+                onCheckedChange = { M1caStrings.setAiContextAwareness(context, it) },
+                title = tr("Konteks Halaman Aktif", "Page Context Awareness"),
+                subtitle = tr("Izinkan AI membaca ringkasan halaman yang dibuka", "Allow AI to read redacted active page context")
+            )
+            Spacer(Modifier.height(10.dp))
+            ModalInputField(
+                label = tr("Instruksi / Memori Pribadi", "Personal Instructions / Memory"),
+                value = draftMem,
+                onValueChange = { draftMem = it },
+                placeholder = tr("cth. Jawab singkat, pakai poin, bahasa santai…", "e.g. Concise bullet points, technical depth…")
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassButton(tr("Batal", "Cancel"), { showAiMemoryModal = false }, Modifier.weight(1f), variant = GlassButtonVariant.SecondaryGlass)
+                GlassButton(tr("Simpan", "Save"), {
+                    M1caStrings.setAiUserMemory(context, draftMem)
+                    showAiMemoryModal = false
+                }, Modifier.weight(1f), variant = GlassButtonVariant.PrimaryWhite)
+            }
+        }
+    }
+
+    if (showContainersModal) {
+        var newName by remember { mutableStateOf("") }
+        var newEphemeral by remember { mutableStateOf(false) }
+        val paletteInts = listOf(0xFF0A84FF.toInt(), 0xFF34C759.toInt(), 0xFFFF9F0A.toInt(), 0xFFFF453A.toInt(), 0xFFAF52DE.toInt())
+        var pickedColor by remember { mutableIntStateOf(paletteInts.first()) }
+        GlassModal(
+            title = tr("Container Profil", "Container Profiles"),
+            subtitle = tr("Pisahkan cookie & sesi akun kerja, belanja, atau pribadi.", "Keep work, shopping, and personal cookies strictly separated."),
+            onDismiss = { showContainersModal = false }
+        ) {
+            containers.forEachIndexed { idx, c ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.size(12.dp).clip(CircleShape).background(Color(c.color)))
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(c.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (c.ephemeral) tr("Sementara", "Ephemeral") else tr("Persisten", "Persistent"), style = MaterialTheme.typography.labelSmall)
+                    }
+                    if (c.id != ContainerStore.DEFAULT_ID) {
+                        IconsaxIcon(IconsaxGlyph.TRASH, 15.dp, M1caColors.Danger, Modifier.clickable {
+                            controller.deleteContainer(c.id)
+                            containerTick++
+                        })
+                    }
+                }
+                if (idx != containers.lastIndex) IosDivider()
+            }
+            Spacer(Modifier.height(12.dp))
+            ModalInputField(tr("Nama Container Baru", "New Container Name"), newName, { newName = it }, tr("cth. Kerja, Belanja, Riset", "e.g. Work, Shopping, Research"))
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                paletteInts.forEach { colInt ->
+                    val sel = pickedColor == colInt
+                    Box(
+                        modifier = Modifier
+                            .size(if (sel) 26.dp else 22.dp)
+                            .clip(CircleShape)
+                            .background(Color(colInt))
+                            .border(if (sel) 2.dp else 0.dp, M1caColors.TextPrimary, CircleShape)
+                            .clickable { pickedColor = colInt }
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            GlassToggle(newEphemeral, { newEphemeral = it }, title = tr("Mode Sementara (Ephemeral)", "Ephemeral Mode"))
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassButton(tr("Tutup", "Close"), { showContainersModal = false }, Modifier.weight(1f), variant = GlassButtonVariant.SecondaryGlass)
+                GlassButton(tr("Tambah", "Create"), {
+                    if (newName.isNotBlank()) {
+                        controller.createContainer(newName, pickedColor, newEphemeral)
+                        newName = ""
+                        containerTick++
+                    }
+                }, Modifier.weight(1f), enabled = newName.isNotBlank(), variant = GlassButtonVariant.PrimaryWhite)
+            }
+        }
+    }
+
+    if (showBoostsModal) {
+        var bHost by remember { mutableStateOf(controller.activeTab?.currentHost.orEmpty().removePrefix("www.")) }
+        var bCss by remember { mutableStateOf("") }
+        var bJs by remember { mutableStateOf("") }
+        val boosts = controller.boostStore.boosts.toList()
+        val bRev = controller.boostStore.revision
+        GlassModal(
+            title = "Site Boosts (CSS/JS)",
+            subtitle = tr("Pasang CSS atau JS kustom permanen untuk situs pilihanmu.", "Inject your own persistent CSS or JavaScript per website."),
+            onDismiss = { showBoostsModal = false }
+        ) {
+            ModalInputField("Domain", bHost, { bHost = it }, "example.com")
+            Spacer(Modifier.height(8.dp))
+            ModalInputField("CSS", bCss, { bCss = it }, "body { font-size: 18px; }")
+            Spacer(Modifier.height(8.dp))
+            ModalInputField("JS (${tr("opsional", "optional")})", bJs, { bJs = it }, "")
+            Spacer(Modifier.height(10.dp))
+            GlassButton(
+                text = tr("Simpan Boost", "Save Boost"),
+                onClick = {
+                    if (bHost.isNotBlank() && (bCss.isNotBlank() || bJs.isNotBlank())) {
+                        controller.addBoost(bHost, bCss, bJs)
+                        controller.reapplyBoostsInActiveTab()
+                        bCss = ""; bJs = ""
+                    }
+                },
+                enabled = bHost.isNotBlank() && (bCss.isNotBlank() || bJs.isNotBlank()),
+                variant = GlassButtonVariant.PrimaryWhite,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (boosts.isNotEmpty() && bRev >= 0) {
+                Spacer(Modifier.height(12.dp))
+                boosts.forEach { b ->
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(b.hostPattern, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (b.enabled) tr("Aktif", "Enabled") else tr("Mati", "Disabled"), style = MaterialTheme.typography.labelSmall)
+                        }
+                        GlassCapsule(selected = b.enabled, onClick = { controller.setBoostEnabled(b.id, !b.enabled) }, contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)) {
+                            Text(if (b.enabled) "ON" else "OFF", style = MaterialTheme.typography.labelSmall.copy(color = if (b.enabled) M1caColors.OnWhite else M1caColors.TextSecondary))
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        IconsaxIcon(IconsaxGlyph.TRASH, 15.dp, M1caColors.Danger, Modifier.clickable { controller.removeBoost(b.id) })
+                    }
+                }
+            }
+        }
     }
 
     if (showEngineModal) {
@@ -1148,27 +1509,33 @@ private fun IosDivider() {
 }
 
 @Composable
-private fun IosGroupRow(title: String, subtitle: String, glyph: Char, onClick: () -> Unit) {
+private fun IosGroupRow(
+    title: String,
+    subtitle: String,
+    glyph: Char,
+    iconTint: Color = M1caColors.SkyBlue,
+    onClick: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
+            .padding(vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
                 .size(30.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(M1caColors.SkyBlueFill),
+                .background(iconTint.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
-            IconsaxIcon(glyph, 16.dp, M1caColors.SkyBlue)
+            IconsaxIcon(glyph, 16.dp, iconTint)
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
         IconsaxIcon(IconsaxGlyph.ARROW_RIGHT, 13.dp, M1caColors.TextMuted)

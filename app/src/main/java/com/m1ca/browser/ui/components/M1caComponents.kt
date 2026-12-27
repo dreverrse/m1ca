@@ -632,10 +632,12 @@ fun BrowserToolbar(
     tabCount: Int,
     canGoBack: Boolean,
     zapModeActive: Boolean,
+    isLoading: Boolean = false,
     onBack: () -> Unit,
     onHome: () -> Unit = {},
     onAddressClick: () -> Unit,
     onReload: () -> Unit = {},
+    onStop: () -> Unit = {},
     onShieldClick: () -> Unit,
     onZapToggle: () -> Unit,
     onTabsClick: () -> Unit,
@@ -728,11 +730,11 @@ fun BrowserToolbar(
                         modifier = Modifier
                             .size(24.dp)
                             .clip(CircleShape)
-                            .springClickable(onClick = onReload),
+                            .springClickable(onClick = if (isLoading) onStop else onReload),
                         contentAlignment = Alignment.Center
                     ) {
                         IconsaxIcon(
-                            glyph = IconsaxGlyph.REFRESH,
+                            glyph = if (isLoading) IconsaxGlyph.CLOSE else IconsaxGlyph.REFRESH,
                             size = 14.dp,
                             tint = M1caColors.TextSecondary
                         )

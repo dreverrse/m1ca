@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,8 +55,11 @@ import com.m1ca.browser.browser.M1caBrowserController
 import com.m1ca.browser.design.IconsaxGlyph
 import com.m1ca.browser.design.JetBrainsMonoFamily
 import com.m1ca.browser.design.M1caColors
+import com.m1ca.browser.design.M1caStrings
 import com.m1ca.browser.design.M1caTheme
+import com.m1ca.browser.design.tr
 import com.m1ca.browser.privacy.SitePermissions
+import com.m1ca.browser.privacy.UrlResolver
 import com.m1ca.browser.privacy.UrlSanitizer
 import com.m1ca.browser.ui.components.FloatingNavigation
 import com.m1ca.browser.ui.components.GlassButton
@@ -95,10 +99,12 @@ fun M1caApp(
 ) {
     M1caTheme(darkTheme = controller.isDarkMode) {
         val context = LocalContext.current
+        LaunchedEffect(Unit) { M1caStrings.init(context) }
         val density = LocalDensity.current
         val isKeyboardOpen = WindowInsets.ime.getBottom(density) > 0
         var isHomeSearching by remember { mutableStateOf(false) }
         var isAiTyping by remember { mutableStateOf(false) }
+        var pendingGuardedUrl by remember { mutableStateOf<String?>(null) }
 
         var currentScreen by remember {
             mutableStateOf(
@@ -152,6 +158,16 @@ fun M1caApp(
         }
 
         fun openUrl(rawInput: String) {
+            val resolved = UrlResolver.resolveInput(
+                rawInput,
+                controller.config.searchEngine,
+                controller.config.httpsOnly,
+                controller.config.sessionAllowedHttpHosts
+            )
+            if (!controller.guardNavigation(resolved)) {
+                pendingGuardedUrl = resolved
+                return
+            }
             controller.loadInputInActiveTab(rawInput)
             navigateTo(M1caScreen.BROWSER_VIEW)
         }
@@ -564,6 +580,63 @@ fun M1caApp(
                             onClick = { controller.savePendingLogin(true) },
                             modifier = Modifier.weight(1f),
                             glyph = IconsaxGlyph.LOCK,
+                            variant = GlassButtonVariant.PrimaryWhite
+                        )
+                    }
+                }
+            }
+
+            // URL Lookalike / Phishing Guard Warning Modal (§11 UrlGuard)
+            val urlWarn = controller.urlWarning
+            if (urlWarn != null) {
+                GlassModal(
+                    title = tr("Peringatan Link Mencurigakan", "Lookalike Link Warning"),
+                    subtitle = urlWarn.note.ifBlank { tr("Domain ini terlihat mirip situs resmi dan berisiko phishing.", "This domain resembles a known brand and may be phishing.") },
+                    onDismiss = {
+                        controller.dismissUrlWarning()
+                        pendingGuardedUrl = null
+                    }
+                ) {
+                    Text(
+                        text = urlWarn.host,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            color = M1caColors.Danger
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!urlWarn.matchedBrand.isNullOrBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = tr("Mirip merek: ${urlWarn.matchedBrand}", "Imitates brand: ${urlWarn.matchedBrand}"),
+                            style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Amber)
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GlassButton(
+                            text = tr("Tetap Buka", "Proceed Anyway"),
+                            onClick = {
+                                val target = pendingGuardedUrl
+                                controller.dismissUrlWarning()
+                                pendingGuardedUrl = null
+                                if (!target.isNullOrBlank()) {
+                                    controller.loadInputInActiveTab(target)
+                                    navigateTo(M1caScreen.BROWSER_VIEW)
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            variant = GlassButtonVariant.Danger
+                        )
+                        GlassButton(
+                            text = tr("Kembali Aman", "Stay Safe"),
+                            onClick = {
+                                controller.dismissUrlWarning()
+                                pendingGuardedUrl = null
+                            },
+                            modifier = Modifier.weight(1f),
+                            glyph = IconsaxGlyph.SHIELD_TICK,
                             variant = GlassButtonVariant.PrimaryWhite
                         )
                     }

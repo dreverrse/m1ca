@@ -82,9 +82,13 @@ import com.m1ca.browser.design.M1caColors
 import com.m1ca.browser.design.M1caLogoMark
 import com.m1ca.browser.design.M1caRadius
 import com.m1ca.browser.design.M1caSpacing
+import com.m1ca.browser.design.M1caStrings
 import com.m1ca.browser.design.springClickable
+import com.m1ca.browser.design.tr
+import com.m1ca.browser.privacy.AdBlockEngine
 import com.m1ca.browser.privacy.DevToolsBridge
 import com.m1ca.browser.privacy.PopupShield
+import com.m1ca.browser.privacy.RequestGate
 import com.m1ca.browser.privacy.StreamAdShield
 import com.m1ca.browser.privacy.TabIdentity
 import com.m1ca.browser.ui.components.GlassButton
@@ -92,6 +96,7 @@ import com.m1ca.browser.ui.components.GlassButtonVariant
 import com.m1ca.browser.ui.components.GlassCapsule
 import com.m1ca.browser.ui.components.GlassCard
 import com.m1ca.browser.ui.components.GlassModal
+import com.m1ca.browser.ui.components.GlassToggle
 import com.m1ca.browser.ui.navigation.M1caScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -255,12 +260,16 @@ private fun loadChatAttachment(context: Context, uri: Uri): ChatAttachment {
     )
 }
 
+private enum class AiComposerMode { CHAT, AGENT, RESEARCH }
+
 /**
- * Single Unified All-in-One Claude-Style AI Chat Screen:
- * - Does EVERYTHING in 1 clean screen: OpenAI / Claude / Gemini / OpenRouter / Groq / DeepSeek / Hermes / Local AI,
- *   browser theme generation + saved themes & Reset modal, page summary & clickbait audit, X-Ray, research,
- *   and real '+' File & Image Upload with thumbnail/file preview chips!
- * - Zero star icons anywhere.
+ * Single Unified Ask-Grade + Claude-Editorial Pro AI Workspace:
+ * - True multi-turn Cloud AI (OpenAI / Claude / Gemini / OpenRouter / Groq / DeepSeek / Hermes) with 1024-token replies,
+ *   Context Awareness toggle, persistent local AI Memory/Instructions, and Redaction Proof
+ * - Real Browser Agent mode with step-by-step Checkpoint logs & Research Brief mode
+ * - Checkpoint "Rewind" & "Retry" on every turn (inspired by thisisask.com)
+ * - '+' Multimodal File & Vision Image Upload (4 MB auto-compressed JPEG + source code text extraction)
+ * - Inline AI Provider quick-switch & AI Theme Studio + Reset modal (zero star icons!)
  */
 @Composable
 fun AiChatScreen(
@@ -277,12 +286,53 @@ fun AiChatScreen(
     val isKeyboardOpen = WindowInsets.ime.getBottom(density) > 0
     val listState = rememberLazyListState()
 
+    // Global AI Master Toggle (Ask-style privacy control)
+    if (!M1caStrings.aiMasterEnabled) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(M1caColors.Canvas)
+                .padding(horizontal = M1caSpacing.xl)
+                .padding(bottom = M1caSpacing.FloatingNavClearance),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            M1caLogoMark(height = 38.dp, tint = M1caColors.TextMuted)
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = tr("m1ca AI Sedang Nonaktif", "m1ca AI is Paused"),
+                style = MaterialTheme.typography.headlineMedium,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = tr(
+                    "Semua fitur AI dimatikan secara global. Aktifkan kembali kapan saja di sini atau di Pengaturan.",
+                    "All AI features are globally disabled. Turn them back on anytime here or in Settings."
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(20.dp))
+            GlassButton(
+                text = tr("Aktifkan m1ca AI", "Enable m1ca AI"),
+                onClick = { M1caStrings.setAiMasterEnabled(context, true) },
+                glyph = IconsaxGlyph.CPU,
+                variant = GlassButtonVariant.PrimaryWhite
+            )
+        }
+        return
+    }
+
     var input by remember { mutableStateOf("") }
+    var composerMode by remember { mutableStateOf(AiComposerMode.CHAT) }
     var isComposerFocused by remember { mutableStateOf(false) }
     var attachment by remember { mutableStateOf<ChatAttachment?>(null) }
     var isLoadingAttachment by remember { mutableStateOf(false) }
-    var isAttachmentThinking by remember { mutableStateOf(false) }
-    var showRedactionModal by remember { mutableStateOf(false) }
+    var isLocalAiBusy by remember { mutableStateOf(false) }
+    var thinkingLabel by remember { mutableStateOf("") }
+    var showMemoryModal by remember { mutableStateOf(false) }
+    var showProviderModal by remember { mutableStateOf(false) }
     var showThemesModal by remember { mutableStateOf(openThemesOnLaunch) }
     var themePromptInput by remember { mutableStateOf("") }
 
@@ -311,35 +361,97 @@ fun AiChatScreen(
     val rev = controller.configRevision
     val provider = remember(rev) { AiProvider.fromName(controller.config.aiProvider) }
     val hasCloudAi = remember(rev) { provider != AiProvider.ON_DEVICE && controller.config.aiApiKey.isNotBlank() }
-    val isThinking = controller.isAiThinking || isAttachmentThinking
-    val hasUserMessages = controller.chatMessages.any { it.isUser }
+    val isThinking = controller.isAiThinking || isLocalAiBusy
+    val visibleMessages = controller.chatMessages.filterIndexed { idx, m -> !(idx == 0 && !m.isUser) }
+    val hasUserMessages = visibleMessages.any { it.isUser }
 
-    LaunchedEffect(controller.chatMessages.size, isThinking) {
-        if (hasUserMessages && controller.chatMessages.isNotEmpty()) {
-            runCatching { listState.animateScrollToItem(controller.chatMessages.lastIndex) }
+    LaunchedEffect(visibleMessages.size, isThinking) {
+        if (hasUserMessages && visibleMessages.isNotEmpty()) {
+            runCatching { listState.animateScrollToItem(visibleMessages.lastIndex) }
         }
     }
 
-    fun sendCurrentMessage() {
-        val text = input.trim()
-        val att = attachment
+    fun dispatchPrompt(rawText: String, att: ChatAttachment? = null, mode: AiComposerMode = composerMode) {
+        val text = rawText.trim()
         if (text.isEmpty() && att == null) return
         if (isThinking || isLoadingAttachment) return
 
-        // Binary / Image multimodal path -> Hermes backend controller.sendAiChatWithAttachment(...)
-        if (att != null && att.textSnippet == null) {
-            val userAsk = text.ifBlank {
-                if (att.isImage) "Analyze and describe this image in detail." else "Analyze this attached file."
-            }
-            val label = if (att.isImage) "[Image: ${att.name}]" else "[File: ${att.name}]"
-            input = ""
-            attachment = null
-
-            if (att.tooLarge || att.binaryBytes == null || att.binaryBytes.isEmpty()) {
-                controller.chatMessages.add(AiChatMessage(text = "$label\n$userAsk", isUser = true, meta = "You"))
+        // 1. AGENT MODE — real multi-step browser execution with step-by-step checkpoint trace!
+        if (mode == AiComposerMode.AGENT && att == null) {
+            controller.chatMessages.add(AiChatMessage(text = text, isUser = true, meta = tr("Agent", "Agent")))
+            isLocalAiBusy = true
+            thinkingLabel = tr("Menjalankan tugas browser…", "Running browser agent…")
+            var targetScreen: M1caScreen? = null
+            var targetLabel: String? = null
+            controller.executeAgentGoal(
+                goal = text,
+                onOpenExplore = { targetScreen = M1caScreen.BROWSER_VIEW; targetLabel = tr("Buka Halaman", "Open Page") },
+                onOpenSummary = { targetScreen = null; targetLabel = null },
+                onOpenReader = { targetScreen = M1caScreen.READER_MODE; targetLabel = tr("Buka Mode Baca", "Open Reader Mode") },
+                onOpenXRay = { targetScreen = M1caScreen.PAGE_XRAY; targetLabel = tr("Buka Page X-Ray", "Open Page X-Ray") },
+                onOpenSplit = { targetScreen = M1caScreen.SPLIT_VIEW; targetLabel = tr("Buka Split View", "Open Split View") }
+            )
+            scope.launch {
+                delay(240)
+                val latest = controller.agentTasks.firstOrNull()
+                val stepsText = latest?.steps?.joinToString("\n") { "✓ $it" }.orEmpty()
+                val summary = latest?.summary.orEmpty().ifBlank { tr("Tugas selesai dijalankan.", "Task completed.") }
+                val body = if (stepsText.isNotBlank()) "$stepsText\n\n$summary" else summary
                 controller.chatMessages.add(
                     AiChatMessage(
-                        text = "File \"${att.name}\" melebihi batas 4 MB untuk attachment multimodal. Pilih file lebih kecil atau kompres terlebih dulu.",
+                        text = body,
+                        isUser = false,
+                        meta = tr("m1ca Agent • Checkpoint", "m1ca Agent • Checkpoint"),
+                        actionLabel = targetLabel ?: latest?.targetUrl?.let { tr("Buka Tautan", "Open Link") },
+                        actionUrl = latest?.targetUrl
+                    )
+                )
+                isLocalAiBusy = false
+                thinkingLabel = ""
+                if (targetScreen == M1caScreen.SPLIT_VIEW || targetScreen == M1caScreen.READER_MODE || targetScreen == M1caScreen.PAGE_XRAY) {
+                    onNavigate(targetScreen!!)
+                }
+            }
+            return
+        }
+
+        // 2. RESEARCH MODE — multi-engine research brief right in the chat stream!
+        if (mode == AiComposerMode.RESEARCH && att == null) {
+            controller.chatMessages.add(AiChatMessage(text = text, isUser = true, meta = tr("Riset", "Research")))
+            controller.runResearch(text)
+            val brief = controller.currentResearchBrief
+            if (brief != null) {
+                val angles = brief.angles.joinToString("\n") { "• $it" }
+                val sourcesList = brief.sources.joinToString("\n") { "→ ${it.provider}: ${it.note}" }
+                controller.chatMessages.add(
+                    AiChatMessage(
+                        text = "${brief.overview}\n\n${tr("Sudut Riset:", "Research Angles:")}\n$angles\n\n${tr("Sumber Multi-Mesin:", "Multi-Engine Sources:")}\n$sourcesList",
+                        isUser = false,
+                        meta = tr("m1ca Riset", "m1ca Research"),
+                        actionLabel = tr("Buka Sumber Utama", "Open Primary Source"),
+                        actionUrl = brief.sources.firstOrNull()?.url
+                    )
+                )
+            }
+            return
+        }
+
+        // 3. MULTIMODAL BINARY / IMAGE ATTACHMENT PATH
+        if (att != null && att.textSnippet == null) {
+            val userAsk = text.ifBlank {
+                if (att.isImage) tr("Analisis dan jelaskan gambar ini secara detail.", "Analyze and describe this image in detail.")
+                else tr("Analisis file yang dilampirkan ini.", "Analyze this attached file.")
+            }
+            val label = if (att.isImage) "[${tr("Gambar", "Image")}: ${att.name}]" else "[File: ${att.name}]"
+
+            if (att.tooLarge || att.binaryBytes == null || att.binaryBytes.isEmpty()) {
+                controller.chatMessages.add(AiChatMessage(text = "$label\n$userAsk", isUser = true, meta = tr("Anda", "You")))
+                controller.chatMessages.add(
+                    AiChatMessage(
+                        text = tr(
+                            "File \"${att.name}\" melebihi batas 4 MB untuk lampiran multimodal.",
+                            "File \"${att.name}\" exceeds the 4 MB multimodal attachment limit."
+                        ),
                         isUser = false,
                         meta = "m1ca AI"
                     )
@@ -348,10 +460,13 @@ fun AiChatScreen(
             }
 
             if (!hasCloudAi) {
-                controller.chatMessages.add(AiChatMessage(text = "$label\n$userAsk", isUser = true, meta = "You"))
+                controller.chatMessages.add(AiChatMessage(text = "$label\n$userAsk", isUser = true, meta = tr("Anda", "You")))
                 controller.chatMessages.add(
                     AiChatMessage(
-                        text = "Analisis gambar & file biner (Vision/Multimodal) membutuhkan provider AI cloud (OpenAI, Claude, Gemini, OpenRouter, atau Hermes). Ketuk pill provider di kiri atas untuk menghubungkan API key-mu.",
+                        text = tr(
+                            "Analisis gambar/file biner membutuhkan AI cloud (OpenAI, Claude, Gemini, OpenRouter, atau Hermes). Ketuk pill model di kiri atas untuk menghubungkan API key.",
+                            "Vision/binary analysis requires a cloud AI provider (OpenAI, Claude, Gemini, OpenRouter, or Hermes). Tap the model pill at top-left to connect your API key."
+                        ),
                         isUser = false,
                         meta = "m1ca AI"
                     )
@@ -359,10 +474,13 @@ fun AiChatScreen(
                 return
             }
 
-            controller.chatMessages.add(AiChatMessage(text = "$label\n$userAsk", isUser = true, meta = "You"))
-            isAttachmentThinking = true
-            controller.sendAiChatWithAttachment(userAsk, att.uploadMimeType, att.binaryBytes) { reply ->
-                isAttachmentThinking = false
+            controller.chatMessages.add(AiChatMessage(text = "$label\n$userAsk", isUser = true, meta = tr("Anda", "You")))
+            isLocalAiBusy = true
+            thinkingLabel = tr("Menganalisis lampiran…", "Analyzing attachment…")
+            val langHint = if (M1caStrings.isIndonesian) "Jawab dalam Bahasa Indonesia yang jelas dan terstruktur.\n" else ""
+            controller.sendAiChatWithAttachment("$langHint$userAsk", att.uploadMimeType, att.binaryBytes) { reply ->
+                isLocalAiBusy = false
+                thinkingLabel = ""
                 if (reply.isNotBlank()) {
                     controller.chatMessages.add(
                         AiChatMessage(
@@ -374,7 +492,10 @@ fun AiChatScreen(
                 } else {
                     controller.chatMessages.add(
                         AiChatMessage(
-                            text = "${provider.displayName} tidak mengembalikan respons untuk lampiran ini (${att.uploadMimeType}). Pastikan model \"${controller.config.aiModelName}\" mendukung Vision/file, API key aktif, dan tunggu 1.2 detik antar panggilan.",
+                            text = tr(
+                                "${provider.displayName} tidak mengembalikan respons untuk lampiran (${att.uploadMimeType}). Pastikan model \"${controller.config.aiModelName}\" mendukung Vision, API key valid, dan jeda 1.2 detik.",
+                                "${provider.displayName} returned no reply for (${att.uploadMimeType}). Verify model \"${controller.config.aiModelName}\" supports Vision, API key is valid, and rate limit (1.2s)."
+                            ),
                             isUser = false,
                             meta = "m1ca AI"
                         )
@@ -384,18 +505,134 @@ fun AiChatScreen(
             return
         }
 
-        // Text / Code file attachment -> embedded cleanly so both Cloud & On-Device AI can read it
-        val finalPrompt = if (att != null) {
-            val header = "[File attached: ${att.name} (${att.mimeType})]"
-            val body = att.textSnippet?.let { "\n\nFile content:\n$it" }.orEmpty()
-            val userAsk = text.ifBlank { "Summarize and analyze this uploaded file." }
-            "$header\n$userAsk$body"
-        } else {
-            text
+        // 4. THEME CREATION COMMAND (instant local or cloud AI theme)
+        val lower = text.lowercase(Locale.ROOT)
+        val wantsTheme = att == null && listOf(
+            "buat tema", "bikin tema", "ubah tema", "ganti tema",
+            "create theme", "make a theme", "design a theme", "generate theme"
+        ).any { lower.contains(it) }
+        if (wantsTheme) {
+            controller.sendAiChat(text)
+            return
         }
+
+        // 5. TEXT / CODE ATTACHMENT OR PRO MULTI-TURN CLOUD AI / LOCAL RUST AI
+        val displayUserText = if (att != null) {
+            val ask = text.ifBlank { tr("Ringkas dan analisis file ini.", "Summarize and analyze this file.") }
+            "[File: ${att.name}]\n$ask"
+        } else text
+
+        val promptWithFile = if (att != null) {
+            val ask = text.ifBlank { "Summarize and analyze this uploaded file." }
+            "$ask\n\nAttached file (${att.name}):\n${att.textSnippet.orEmpty()}"
+        } else text
+
+        if (hasCloudAi) {
+            // Pro Multi-Turn Cloud AI: clean user bubble + full system prompt + AI Memory + Page Context + 6-turn history + 1024 tokens!
+            val recentHistory = controller.chatMessages
+                .filterIndexed { idx, m -> !(idx == 0 && !m.isUser) }
+                .takeLast(6)
+                .joinToString("\n") { m ->
+                    val role = if (m.isUser) "User" else "Assistant"
+                    "$role: ${M1caAiEngine.redactText(m.text, 450)}"
+                }
+
+            controller.chatMessages.add(AiChatMessage(text = displayUserText, isUser = true, meta = tr("Anda", "You")))
+            isLocalAiBusy = true
+            thinkingLabel = tr("${provider.displayName} sedang berpikir…", "${provider.displayName} is thinking…")
+
+            val useContext = M1caStrings.aiContextAwareness && activeTab != null && !activeTab.isHome
+            val proceedCloud: (com.m1ca.browser.ai.PageSnapshot?) -> Unit = { snap ->
+                scope.launch {
+                    val reply = withContext(Dispatchers.IO) {
+                        val langInstr = if (M1caStrings.isIndonesian) {
+                            "Respond in clear, concise, well-structured Bahasa Indonesia unless the user asks for another language."
+                        } else {
+                            "Respond in clear, concise, well-structured English unless the user asks for another language."
+                        }
+                        val memoryBlock = M1caStrings.aiUserMemory.takeIf { it.isNotBlank() }?.let {
+                            "\nUser Preferences & Memory:\n${M1caAiEngine.redactText(it, 500)}"
+                        }.orEmpty()
+                        val pageBlock = if (useContext && snap != null && snap.paragraphs.isNotEmpty()) {
+                            "\nActive Webpage (${M1caAiEngine.redactText(snap.title, 160)} — ${M1caAiEngine.redactText(snap.url, 160)}):\n${M1caAiEngine.redactedContext(snap)}"
+                        } else ""
+
+                        val systemPrompt = "You are m1ca Pro AI, a fast, accurate, privacy-first browser assistant. $langInstr$memoryBlock$pageBlock"
+                        val fullUserPrompt = if (recentHistory.isNotBlank()) {
+                            "Recent conversation:\n$recentHistory\n\nCurrent user message:\n${M1caAiEngine.redactText(promptWithFile, 2800)}"
+                        } else {
+                            M1caAiEngine.redactText(promptWithFile, 2800)
+                        }
+                        M1caAiEngine.callProviderText(systemPrompt, fullUserPrompt, controller.config, maxTokens = 1024)
+                    }
+                    isLocalAiBusy = false
+                    thinkingLabel = ""
+                    if (!reply.isNullOrBlank()) {
+                        controller.chatMessages.add(
+                            AiChatMessage(
+                                text = reply,
+                                isUser = false,
+                                meta = "${provider.displayName} • ${controller.config.aiModelName}"
+                            )
+                        )
+                    } else {
+                        val fallback = M1caAiEngine.generateLocalChatReply(
+                            text, snap, controller.sessionAdsBlocked, controller.sessionParamsStripped, controller.config.searchEngine
+                        )
+                        controller.chatMessages.add(
+                            fallback.copy(
+                                text = tr(
+                                    "(${provider.displayName} tidak merespons — cek API key/model atau jeda 1.2 detik. Fallback lokal:)\n\n${fallback.text}",
+                                    "(${provider.displayName} did not respond — check API key/model or 1.2s rate limit. Local fallback:)\n\n${fallback.text}"
+                                ),
+                                meta = tr("m1ca AI (Lokal)", "m1ca AI (Local)")
+                            )
+                        )
+                    }
+                }
+            }
+
+            if (useContext) {
+                controller.refreshPageSnapshot { snap -> proceedCloud(snap) }
+            } else {
+                proceedCloud(null)
+            }
+        } else {
+            // On-Device Rust AI path
+            controller.sendAiChat(if (att != null) "$displayUserText\n\n${att.textSnippet.orEmpty()}" else text)
+        }
+    }
+
+    fun sendCurrentMessage() {
+        val text = input
+        val att = attachment
         input = ""
         attachment = null
-        controller.sendAiChat(finalPrompt)
+        dispatchPrompt(text, att, composerMode)
+    }
+
+    // Ask-style Checkpoint Rewind: roll back thread to a previous user turn and restore prompt for editing!
+    fun rewindToMessage(msgId: String) {
+        val idx = controller.chatMessages.indexOfFirst { it.id == msgId }
+        if (idx < 0) return
+        val userIdx = if (controller.chatMessages[idx].isUser) idx else (idx - 1 downTo 0).firstOrNull { controller.chatMessages[it].isUser } ?: return
+        val restoredPrompt = controller.chatMessages[userIdx].text
+        while (controller.chatMessages.size > userIdx) {
+            controller.chatMessages.removeAt(controller.chatMessages.lastIndex)
+        }
+        input = restoredPrompt
+    }
+
+    fun retryFromAssistantMessage(msgId: String) {
+        if (isThinking) return
+        val idx = controller.chatMessages.indexOfFirst { it.id == msgId }
+        if (idx <= 0) return
+        val userIdx = (idx - 1 downTo 0).firstOrNull { controller.chatMessages[it].isUser } ?: return
+        val promptToRetry = controller.chatMessages[userIdx].text
+        while (controller.chatMessages.size > userIdx) {
+            controller.chatMessages.removeAt(controller.chatMessages.lastIndex)
+        }
+        dispatchPrompt(promptToRetry, null, AiComposerMode.CHAT)
     }
 
     Column(
@@ -411,7 +648,7 @@ fun AiChatScreen(
     ) {
         Spacer(Modifier.height(12.dp))
 
-        // Claude-style clean Top Bar: Model Pill (left) + Themes/Reset, Redaction, New Chat (right)
+        // Clean Pro Top Bar: Inline Provider Switch Pill (left) + Themes, Memory/Context, New Chat (right)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -423,17 +660,18 @@ fun AiChatScreen(
                     .clip(RoundedCornerShape(M1caRadius.capsule))
                     .background(M1caColors.ElevatedSurface)
                     .border(0.75.dp, M1caColors.GlassBorder, RoundedCornerShape(M1caRadius.capsule))
-                    .springClickable { onNavigate(M1caScreen.SETTINGS) }
+                    .springClickable { showProviderModal = true }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 M1caLogoMark(height = 12.dp, tint = M1caColors.SkyBlue)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (provider == AiProvider.ON_DEVICE) "m1ca AI" else provider.displayName,
+                    text = if (hasCloudAi) "${provider.displayName} • ${controller.config.aiModelName}" else tr("m1ca AI (Lokal)", "m1ca AI (Local)"),
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 Spacer(Modifier.width(5.dp))
                 IconsaxIcon(IconsaxGlyph.ARROW_RIGHT, 11.dp, M1caColors.TextMuted)
@@ -444,11 +682,15 @@ fun AiChatScreen(
                 ClaudeTopIconBtn(IconsaxGlyph.BRUSH, M1caColors.SkyBlue) {
                     showThemesModal = true
                 }
-                ClaudeTopIconBtn(IconsaxGlyph.SHIELD_TICK, M1caColors.Emerald) {
-                    showRedactionModal = true
+                ClaudeTopIconBtn(
+                    IconsaxGlyph.NOTE_FAVORITE,
+                    if (M1caStrings.aiUserMemory.isNotBlank() || M1caStrings.aiContextAwareness) M1caColors.Emerald else M1caColors.TextSecondary
+                ) {
+                    showMemoryModal = true
                 }
                 ClaudeTopIconBtn(IconsaxGlyph.ADD, M1caColors.TextPrimary) {
                     attachment = null
+                    input = ""
                     controller.clearAiChat()
                 }
             }
@@ -456,7 +698,7 @@ fun AiChatScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        // Conversation Stream OR Signature Claude Centered Serif Greeting
+        // Conversation Stream OR Signature Editorial Greeting
         if (!hasUserMessages) {
             Column(
                 modifier = Modifier
@@ -467,9 +709,9 @@ fun AiChatScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 M1caLogoMark(height = 38.dp, tint = M1caColors.SkyBlue)
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
                 Text(
-                    text = "How can I help today?",
+                    text = tr("Apa yang bisa kubantu?", "How can I help today?"),
                     style = MaterialTheme.typography.displaySmall.copy(
                         fontFamily = LoraSerifFamily,
                         fontWeight = FontWeight.Normal,
@@ -478,7 +720,21 @@ fun AiChatScreen(
                     ),
                     textAlign = TextAlign.Center
                 )
-                if (activeTab != null && !activeTab.isHome) {
+                if (!hasCloudAi) {
+                    Spacer(Modifier.height(8.dp))
+                    GlassCapsule(
+                        selected = false,
+                        onClick = { showProviderModal = true },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = tr("Hubungkan OpenAI / Claude / Gemini untuk AI penuh →", "Connect OpenAI / Claude / Gemini for full AI →"),
+                            style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlue),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else if (activeTab != null && !activeTab.isHome && M1caStrings.aiContextAwareness) {
                     Spacer(Modifier.height(8.dp))
                     Row(
                         modifier = Modifier
@@ -488,7 +744,7 @@ fun AiChatScreen(
                             .padding(horizontal = 11.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconsaxIcon(IconsaxGlyph.GLOBAL, 12.dp, M1caColors.SkyBlue)
+                        IconsaxIcon(IconsaxGlyph.GLOBAL, 12.dp, M1caColors.Emerald)
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = activeTab.title.ifBlank { activeTab.currentHost.orEmpty() },
@@ -499,25 +755,25 @@ fun AiChatScreen(
                     }
                 }
 
-                Spacer(Modifier.height(26.dp))
+                Spacer(Modifier.height(24.dp))
 
-                // Clean 2x2 All-in-One Starter Cards (zero star icons!)
+                // Clean 2x2 Pro Starter Cards (zero star icons!)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     ClaudeStarterCard(
-                        title = "Style Browser",
-                        subtitle = "Kyoto Matcha theme",
-                        glyph = IconsaxGlyph.BRUSH,
-                        modifier = Modifier.weight(1f)
-                    ) { controller.sendAiChat("Buat tema Kyoto Matcha") }
-                    ClaudeStarterCard(
-                        title = "Summarize",
-                        subtitle = "TL;DR & clickbait",
+                        title = tr("Ringkas Halaman", "Summarize Page"),
+                        subtitle = tr("TL;DR & cek clickbait", "TL;DR & clickbait check"),
                         glyph = IconsaxGlyph.DOCUMENT_TEXT,
                         modifier = Modifier.weight(1f)
-                    ) { controller.sendAiChat("Check clickbait & summarize") }
+                    ) { dispatchPrompt(tr("Ringkas halaman aktif dan cek skor clickbait-nya", "Summarize the active page and check its clickbait score"), null, AiComposerMode.CHAT) }
+                    ClaudeStarterCard(
+                        title = tr("Tugas Agent", "Browser Agent"),
+                        subtitle = tr("Buka, Split, atau X-Ray", "Open, Split, or X-Ray"),
+                        glyph = IconsaxGlyph.FLASH,
+                        modifier = Modifier.weight(1f)
+                    ) { composerMode = AiComposerMode.AGENT; input = tr("Buka split view", "Open split view") }
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(
@@ -525,17 +781,17 @@ fun AiChatScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     ClaudeStarterCard(
-                        title = "Upload File",
-                        subtitle = "Image, code or doc",
+                        title = tr("Unggah File", "Upload File"),
+                        subtitle = tr("Gambar Vision atau kode", "Vision image or code"),
                         glyph = IconsaxGlyph.PAPERCLIP,
                         modifier = Modifier.weight(1f)
                     ) { filePicker.launch(arrayOf("image/*", "text/*", "application/pdf", "*/*")) }
                     ClaudeStarterCard(
-                        title = "Privacy X-Ray",
-                        subtitle = "Audit page trackers",
-                        glyph = IconsaxGlyph.SHIELD_TICK,
+                        title = tr("Tema Browser", "Style Browser"),
+                        subtitle = tr("Buat tema dengan prompt", "Generate theme by prompt"),
+                        glyph = IconsaxGlyph.BRUSH,
                         modifier = Modifier.weight(1f)
-                    ) { controller.sendAiChat("Page X-Ray audit") }
+                    ) { showThemesModal = true }
                 }
             }
         } else {
@@ -545,13 +801,15 @@ fun AiChatScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 contentPadding = PaddingValues(vertical = 8.dp)
             ) {
-                items(controller.chatMessages.filterIndexed { idx, m -> !(idx == 0 && !m.isUser) }, key = { it.id }) { msg ->
+                items(visibleMessages, key = { it.id }) { msg ->
                     ClaudeChatEntry(
                         msg = msg,
                         onCopy = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             cm.setPrimaryClip(ClipData.newPlainText("m1ca AI reply", msg.text))
                         },
+                        onRetry = if (!msg.isUser && !isThinking) ({ retryFromAssistantMessage(msg.id) }) else null,
+                        onRewind = if (!isThinking) ({ rewindToMessage(msg.id) }) else null,
                         onOpenUrl = msg.actionUrl?.let { url -> { onOpenUrl(url) } }
                     )
                 }
@@ -564,7 +822,7 @@ fun AiChatScreen(
                             M1caLogoMark(height = 12.dp, tint = M1caColors.SkyBlue)
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = if (isAttachmentThinking) "Analyzing attachment…" else "Thinking…",
+                                text = thinkingLabel.ifBlank { tr("Sedang berpikir…", "Thinking…") },
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     fontFamily = LoraSerifFamily,
                                     color = M1caColors.TextSecondary
@@ -578,21 +836,23 @@ fun AiChatScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        // Iconic Claude Floating Composer with '+' = Upload File / Image!
+        // Ask-Style + Claude Floating Composer with Mode Switcher, Context Awareness Pill & '+' Upload
         ClaudeComposer(
             value = input,
             onValueChange = { input = it },
             onFocusChanged = { isComposerFocused = it },
+            mode = composerMode,
+            onModeChange = { composerMode = it },
+            contextEnabled = M1caStrings.aiContextAwareness,
+            onToggleContext = { M1caStrings.setAiContextAwareness(context, !M1caStrings.aiContextAwareness) },
             attachment = attachment,
             isLoadingAttachment = isLoadingAttachment,
             hasCloudAi = hasCloudAi,
             onRemoveAttachment = { attachment = null },
-            providerLabel = if (provider == AiProvider.ON_DEVICE) "On-Device" else provider.displayName,
             activePageHost = activeTab?.takeIf { !it.isHome }?.currentHost,
             isBusy = isThinking || isLoadingAttachment,
             onUploadClick = { filePicker.launch(arrayOf("image/*", "text/*", "application/pdf", "*/*")) },
             onOpenThemes = { showThemesModal = true },
-            onOpenSettings = { onNavigate(M1caScreen.SETTINGS) },
             onSubmit = {
                 focusManager.clearFocus()
                 sendCurrentMessage()
@@ -600,24 +860,114 @@ fun AiChatScreen(
         )
     }
 
-    // Unified Saved AI Themes & Reset Modal (right inside AI Chat!)
+    // Inline Quick AI Provider & Model Switcher Modal (Ask-style BYOK with zero friction!)
+    if (showProviderModal) {
+        val cfg = controller.config
+        var selectedProvider by remember { mutableStateOf(AiProvider.fromName(cfg.aiProvider)) }
+        var endpoint by remember { mutableStateOf(cfg.aiEndpointUrl.ifBlank { selectedProvider.defaultEndpoint }) }
+        var key by remember { mutableStateOf(cfg.aiApiKey) }
+        var model by remember { mutableStateOf(cfg.aiModelName.ifBlank { selectedProvider.defaultModel }) }
+        val host = AdBlockEngine.extractHost(endpoint.lowercase(Locale.ROOT)).orEmpty()
+        val isCustomHost = selectedProvider != AiProvider.ON_DEVICE && host.isNotEmpty() && !RequestGate.isByokHostAllowed(host)
+
+        GlassModal(
+            title = tr("Penyedia & Model AI", "AI Provider & Model"),
+            subtitle = tr(
+                "Hubungkan OpenAI, Claude, Gemini, OpenRouter, Groq, DeepSeek, atau Hermes untuk obrolan & Vision penuh.",
+                "Connect OpenAI, Claude, Gemini, OpenRouter, Groq, DeepSeek, or Hermes for full multi-turn & Vision AI."
+            ),
+            onDismiss = { showProviderModal = false }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AiProvider.entries.forEach { p ->
+                    val active = selectedProvider == p
+                    GlassCapsule(
+                        selected = active,
+                        onClick = {
+                            selectedProvider = p
+                            if (p != AiProvider.ON_DEVICE) {
+                                endpoint = p.defaultEndpoint
+                                model = p.defaultModel
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            p.displayName,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = if (active) M1caColors.OnWhite else M1caColors.TextPrimary
+                            )
+                        )
+                    }
+                }
+            }
+            if (selectedProvider != AiProvider.ON_DEVICE) {
+                Spacer(Modifier.height(12.dp))
+                ModalInputField("API Key / Token", key, { key = it }, "sk-… / AIza… / Bearer token")
+                Spacer(Modifier.height(10.dp))
+                ModalInputField("Model", model, { model = it }, selectedProvider.defaultModel)
+                Spacer(Modifier.height(10.dp))
+                ModalInputField("HTTPS Endpoint", endpoint, { endpoint = it }, selectedProvider.defaultEndpoint)
+                if (isCustomHost) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        tr("Host HTTPS kustom ($host) akan disetujui via RequestGate untuk sesi ini.", "Custom HTTPS host ($host) will be approved via RequestGate for this session."),
+                        style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.Amber)
+                    )
+                }
+            } else {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    tr("Berjalan 100% lokal di perangkat tanpa internet (ringkas halaman, clickbait, X-Ray, tema).", "Runs 100% locally offline (summaries, clickbait, X-Ray, themes)."),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassButton(tr("Batal", "Cancel"), { showProviderModal = false }, Modifier.weight(1f), variant = GlassButtonVariant.SecondaryGlass)
+                GlassButton(tr("Simpan", "Save"), {
+                    cfg.aiProvider = selectedProvider.name
+                    if (selectedProvider == AiProvider.ON_DEVICE) {
+                        cfg.aiEndpointUrl = ""
+                        cfg.aiApiKey = ""
+                    } else {
+                        cfg.aiEndpointUrl = endpoint.trim()
+                        cfg.aiApiKey = key.trim()
+                        cfg.aiModelName = model.trim().ifEmpty { selectedProvider.defaultModel }
+                        if (isCustomHost && host.isNotEmpty()) {
+                            cfg.sessionConfirmedByokHosts.add(host)
+                        }
+                    }
+                    controller.bumpConfigRevision()
+                    showProviderModal = false
+                }, Modifier.weight(1f), variant = GlassButtonVariant.PrimaryWhite)
+            }
+        }
+    }
+
+    // Unified Saved AI Themes & Reset Modal
     if (showThemesModal) {
         val activeTheme = controller.activeAiTheme
         GlassModal(
-            title = "AI Themes",
-            subtitle = "Create a custom browser theme by prompt, switch saved themes, or reset.",
+            title = tr("Tema AI", "AI Themes"),
+            subtitle = tr("Buat tema browser dari prompt, ganti tema tersimpan, atau reset ke bawaan.", "Create a custom browser theme by prompt, switch saved themes, or reset."),
             onDismiss = { showThemesModal = false }
         ) {
             ModalInputField(
-                label = "Theme Prompt",
+                label = tr("Prompt Tema", "Theme Prompt"),
                 value = themePromptInput,
                 onValueChange = { themePromptInput = it },
-                placeholder = "e.g. Kyoto matcha cream, OLED lavender…"
+                placeholder = tr("cth. Kyoto matcha krem, OLED lavender…", "e.g. Kyoto matcha cream, OLED lavender…")
             )
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassButton(
-                    text = if (controller.isGeneratingTheme) "Styling…" else "Generate",
+                    text = if (controller.isGeneratingTheme) tr("Membuat…", "Styling…") else tr("Buat Tema", "Generate"),
                     onClick = {
                         val p = themePromptInput.trim()
                         if (p.isNotEmpty()) {
@@ -663,7 +1013,7 @@ fun AiChatScreen(
 
             if (controller.savedAiThemes.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
-                Text("SAVED THEMES (${controller.savedAiThemes.size})", style = MaterialTheme.typography.labelSmall)
+                Text("${tr("TEMA TERSIMPAN", "SAVED THEMES")} (${controller.savedAiThemes.size})", style = MaterialTheme.typography.labelSmall)
                 Spacer(Modifier.height(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     controller.savedAiThemes.forEach { theme ->
@@ -679,23 +1029,47 @@ fun AiChatScreen(
         }
     }
 
-    if (showRedactionModal) {
+    // Ask-Style AI Memory, Context Awareness & Redaction Proof Modal
+    if (showMemoryModal) {
+        var draftMemory by remember { mutableStateOf(M1caStrings.aiUserMemory) }
         val sampleText = input.ifBlank {
             controller.activePageSnapshot?.paragraphs?.take(2)?.joinToString("\n").orEmpty()
-                .ifBlank { "Type a prompt or open a page to inspect what m1ca strips before sending to external AI." }
+                .ifBlank { tr("Buka halaman web atau ketik prompt untuk melihat apa yang dibersihkan sebelum dikirim ke AI.", "Type a prompt or open a page to inspect what m1ca strips before sending to external AI.") }
         }
         val diffText = remember(sampleText) { M1caAiEngine.buildRedactionDiffText(sampleText) }
         GlassModal(
-            title = "AI Redaction Proof",
-            subtitle = "URL query strings & token-shaped secrets are stripped locally before leaving your phone.",
-            onDismiss = { showRedactionModal = false }
+            title = tr("Memori & Privasi AI", "AI Memory & Privacy"),
+            subtitle = tr("Atur konteks halaman, instruksi permanen, dan lihat bukti redaksi lokal.", "Configure page context, persistent instructions, and local redaction proof."),
+            onDismiss = { showMemoryModal = false }
         ) {
-            Text(
-                text = diffText,
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.TextPrimary)
+            GlassToggle(
+                checked = M1caStrings.aiContextAwareness,
+                onCheckedChange = { M1caStrings.setAiContextAwareness(context, it) },
+                title = tr("Konteks Halaman Aktif", "Page Context Awareness"),
+                subtitle = tr("Sertakan ringkasan halaman web aktif (sudah diredaksi)", "Attach redacted active webpage context to prompts")
             )
-            Spacer(Modifier.height(12.dp))
-            GlassButton("Close", { showRedactionModal = false }, Modifier.fillMaxWidth(), variant = GlassButtonVariant.PrimaryWhite)
+            Spacer(Modifier.height(10.dp))
+            ModalInputField(
+                label = tr("Memori & Preferensi AI (Lokal)", "AI Memory & Instructions (Local)"),
+                value = draftMemory,
+                onValueChange = { draftMemory = it },
+                placeholder = tr("cth. Jawab singkat, pakai poin, bahasa santai…", "e.g. Keep answers concise, bullet points, technical…")
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(tr("BUKTI REDAKSI LOKAL", "LOCAL REDACTION PROOF"), style = MaterialTheme.typography.labelSmall)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = diffText.take(650),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, color = M1caColors.TextSecondary)
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassButton(tr("Tutup", "Close"), { showMemoryModal = false }, Modifier.weight(1f), variant = GlassButtonVariant.SecondaryGlass)
+                GlassButton(tr("Simpan", "Save"), {
+                    M1caStrings.setAiUserMemory(context, draftMemory)
+                    showMemoryModal = false
+                }, Modifier.weight(1f), variant = GlassButtonVariant.PrimaryWhite)
+            }
         }
     }
 }
@@ -743,6 +1117,8 @@ private fun ClaudeStarterCard(
 private fun ClaudeChatEntry(
     msg: AiChatMessage,
     onCopy: () -> Unit,
+    onRetry: (() -> Unit)?,
+    onRewind: (() -> Unit)?,
     onOpenUrl: (() -> Unit)?
 ) {
     if (msg.isUser) {
@@ -758,7 +1134,7 @@ private fun ClaudeChatEntry(
                     .padding(horizontal = 15.dp, vertical = 11.dp)
             ) {
                 Text(
-                    text = msg.text.take(600).let { if (msg.text.length > 600) "$it…" else it },
+                    text = msg.text.take(700).let { if (msg.text.length > 700) "$it…" else it },
                     style = MaterialTheme.typography.bodyLarge.copy(color = M1caColors.TextPrimary)
                 )
             }
@@ -788,7 +1164,10 @@ private fun ClaudeChatEntry(
             )
             Spacer(Modifier.height(10.dp))
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
@@ -800,7 +1179,33 @@ private fun ClaudeChatEntry(
                 ) {
                     IconsaxIcon(IconsaxGlyph.COPY, 13.dp, M1caColors.TextMuted)
                     Spacer(Modifier.width(4.dp))
-                    Text("Copy", style = MaterialTheme.typography.labelSmall)
+                    Text(tr("Salin", "Copy"), style = MaterialTheme.typography.labelSmall)
+                }
+                if (onRetry != null) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(M1caRadius.capsule))
+                            .clickable(onClick = onRetry)
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconsaxIcon(IconsaxGlyph.REFRESH, 12.dp, M1caColors.TextMuted)
+                        Spacer(Modifier.width(4.dp))
+                        Text(tr("Ulangi", "Retry"), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                if (onRewind != null) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(M1caRadius.capsule))
+                            .clickable(onClick = onRewind)
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconsaxIcon(IconsaxGlyph.ARROW_LEFT, 12.dp, M1caColors.SkyBlue)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Rewind", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlue))
+                    }
                 }
                 if (!msg.actionLabel.isNullOrBlank() && onOpenUrl != null) {
                     GlassCapsule(
@@ -821,16 +1226,18 @@ private fun ClaudeComposer(
     value: String,
     onValueChange: (String) -> Unit,
     onFocusChanged: (Boolean) -> Unit,
+    mode: AiComposerMode,
+    onModeChange: (AiComposerMode) -> Unit,
+    contextEnabled: Boolean,
+    onToggleContext: () -> Unit,
     attachment: ChatAttachment?,
     isLoadingAttachment: Boolean,
     hasCloudAi: Boolean,
     onRemoveAttachment: () -> Unit,
-    providerLabel: String,
     activePageHost: String?,
     isBusy: Boolean,
     onUploadClick: () -> Unit,
     onOpenThemes: () -> Unit,
-    onOpenSettings: () -> Unit,
     onSubmit: () -> Unit
 ) {
     val canSend = (value.isNotBlank() || attachment != null) && !isBusy
@@ -843,7 +1250,7 @@ private fun ClaudeComposer(
             .border(0.75.dp, if (value.isNotEmpty() || attachment != null) M1caColors.SkyBlueBorder else M1caColors.GlassBorder, shape)
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
-        // Uploaded File / Image Preview Chip (Claude-style + Multimodal Vision Status!)
+        // Uploaded File / Image Preview Chip OR Context Awareness Toggle Pill
         if (isLoadingAttachment) {
             Row(
                 modifier = Modifier
@@ -856,7 +1263,7 @@ private fun ClaudeComposer(
             ) {
                 IconsaxIcon(IconsaxGlyph.PAPERCLIP, 15.dp, M1caColors.SkyBlue)
                 Spacer(Modifier.width(8.dp))
-                Text("Preparing attachment…", style = MaterialTheme.typography.labelMedium)
+                Text(tr("Menyiapkan lampiran…", "Preparing attachment…"), style = MaterialTheme.typography.labelMedium)
             }
             Spacer(Modifier.height(10.dp))
         } else if (attachment != null) {
@@ -903,11 +1310,11 @@ private fun ClaudeComposer(
                     )
                     val kb = if (attachment.sizeBytes > 0) "${(attachment.sizeBytes / 1024).coerceAtLeast(1)} KB • " else ""
                     val (statusText, statusColor) = when {
-                        attachment.tooLarge -> "Exceeds 4 MB limit" to M1caColors.Danger
-                        attachment.textSnippet != null -> "Text Ready" to M1caColors.Emerald
-                        attachment.binaryBytes != null && hasCloudAi -> (if (attachment.isImage) "Vision Ready" else "Multimodal Ready") to M1caColors.Emerald
-                        attachment.binaryBytes != null -> "Connect Cloud AI for Vision" to M1caColors.Amber
-                        else -> (if (attachment.isImage) "Image" else "File") to M1caColors.TextSecondary
+                        attachment.tooLarge -> tr("Melebihi batas 4 MB", "Exceeds 4 MB limit") to M1caColors.Danger
+                        attachment.textSnippet != null -> tr("Teks Siap", "Text Ready") to M1caColors.Emerald
+                        attachment.binaryBytes != null && hasCloudAi -> (if (attachment.isImage) tr("Vision Siap", "Vision Ready") else tr("Multimodal Siap", "Multimodal Ready")) to M1caColors.Emerald
+                        attachment.binaryBytes != null -> tr("Hubungkan AI Cloud untuk Vision", "Connect Cloud AI for Vision") to M1caColors.Amber
+                        else -> (if (attachment.isImage) tr("Gambar", "Image") else "File") to M1caColors.TextSecondary
                     }
                     Text(
                         text = "$kb$statusText",
@@ -928,15 +1335,19 @@ private fun ClaudeComposer(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(M1caRadius.capsule))
-                    .background(M1caColors.Canvas)
+                    .background(if (contextEnabled) M1caColors.Canvas else M1caColors.CanvasDeep)
+                    .clickable(onClick = onToggleContext)
                     .padding(horizontal = 9.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconsaxIcon(IconsaxGlyph.GLOBAL, 11.dp, M1caColors.SkyBlue)
+                IconsaxIcon(IconsaxGlyph.GLOBAL, 11.dp, if (contextEnabled) M1caColors.Emerald else M1caColors.TextMuted)
                 Spacer(Modifier.width(5.dp))
                 Text(
-                    text = activePageHost,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                    text = if (contextEnabled) activePageHost else tr("Konteks halaman: OFF", "Page context: OFF"),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = JetBrainsMonoFamily,
+                        color = if (contextEnabled) M1caColors.TextPrimary else M1caColors.TextMuted
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -946,8 +1357,14 @@ private fun ClaudeComposer(
 
         Box(modifier = Modifier.fillMaxWidth()) {
             if (value.isEmpty()) {
+                val ph = when {
+                    attachment != null -> tr("Tanya tentang ${attachment.name}…", "Ask about ${attachment.name}…")
+                    mode == AiComposerMode.AGENT -> tr("Perintahkan Agent (cth. buka split view, audit X-Ray)…", "Command Agent (e.g. open split view, audit X-Ray)…")
+                    mode == AiComposerMode.RESEARCH -> tr("Masukkan topik riset multi-mesin…", "Enter a multi-engine research topic…")
+                    else -> tr("Tanya m1ca AI…", "Ask m1ca AI…")
+                }
                 Text(
-                    text = if (attachment != null) "Ask about ${attachment.name}…" else "Message m1ca…",
+                    text = ph,
                     style = MaterialTheme.typography.bodyLarge.copy(color = M1caColors.TextMuted),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -974,9 +1391,11 @@ private fun ClaudeComposer(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState())
             ) {
                 // '+' Button = Upload File / Image directly!
                 Box(
@@ -1001,20 +1420,29 @@ private fun ClaudeComposer(
                 ) {
                     IconsaxIcon(IconsaxGlyph.BRUSH, 15.dp, M1caColors.SkyBlue)
                 }
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(M1caRadius.capsule))
-                        .background(M1caColors.Canvas)
-                        .springClickable(onClick = onOpenSettings)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = providerLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.TextPrimary),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                listOf(
+                    AiComposerMode.CHAT to "Chat",
+                    AiComposerMode.AGENT to "Agent",
+                    AiComposerMode.RESEARCH to tr("Riset", "Research")
+                ).forEach { (m, label) ->
+                    val sel = mode == m
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(M1caRadius.capsule))
+                            .background(if (sel) M1caColors.SkyBlue else M1caColors.Canvas)
+                            .springClickable { onModeChange(m) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = if (sel) M1caColors.OnWhite else M1caColors.TextSecondary,
+                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal
+                            ),
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 

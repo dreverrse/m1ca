@@ -227,6 +227,12 @@ Limits: IPv4 DNS packets only (the tun advertises an IPv4 resolver, so that is w
   - `M1caApp` renders `controller.permissionPrompt` with Android runtime permission launcher (`CAMERA`, `RECORD_AUDIO`, `ACCESS_FINE/COARSE_LOCATION`) before calling `allowPermissionPrompt(remember)` / `denyPermissionPrompt(remember)`, plus per-host management in `WebsitePermissionsScreen`.
   - `M1caApp` renders `controller.pendingSaveLogin` modal (`savePendingLogin`), `BrowserViewScreen` shows a non-overlapping `controller.loginSuggestions` autofill bar (`fillSavedLogin`), and `SettingsScreen` provides a **Saved Logins (AES-256)** manager (`CredentialStore.all`, reveal/copy/delete via `deleteSavedLogin`).
   - `BrowserViewScreen` keys `WebViewHostBox` on `(tab.id, tab.webView)` so thawed tabs always mount their live WebView, and `ChromeStyleTabCard` shows `"Sleeping"` status for frozen background tabs.
+- **URL Guard, Containers, Boosts, Mute, Privacy Report, Stop/Reload & Full Tunnel (§11)**:
+  - `M1caApp.openUrl` calls `controller.guardNavigation(resolved)` and renders a `controller.urlWarning` phishing/lookalike danger modal (`Stay Safe` / `Proceed Anyway`).
+  - `BrowserToolbar` swaps Reload ↔ Stop using `controller.isActiveTabLoading()`, `reloadActiveTabRobust()`, and `stopLoadingActiveTab()`.
+  - `BrowserViewScreen` Page Tools & `SettingsScreen` wire Container Profiles (`containers`, `createContainer`, `deleteContainer`, `assignActiveTabToContainer`), Site Boosts (`addBoost`, `removeBoost`, `setBoostEnabled`, `reapplyBoostsInActiveTab`), and Per-Tab Mute (`toggleMuteActiveTab`, `isActiveTabMuted`) with badges on Chrome Tab Cards.
+  - `PrivacyDashboardScreen` wires `controller.buildPrivacyReport()` (Copy + Android Share) and `controller.tunnelConsentIntent()` / `startTunnel()` / `stopTunnel()` / `isTunnelActive()`.
+  - Bilingual `M1caStrings` (Bahasa Indonesia & English) + Ask-style Pro AI (multi-turn `callProviderText` up to 1024 tokens, Master AI toggle, Context Awareness, local AI Memory, Agent Checkpoints, Research Brief, Checkpoint Rewind & Retry) live in `design/M1caStrings.kt` and `ui/screens/AiScreens.kt`.
 
 ---
 
