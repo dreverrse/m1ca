@@ -1429,6 +1429,11 @@ class M1caBrowserController(
     fun savedLoginsFor(host: String): List<CredentialStore.Credential> =
         CredentialStore.listFor(context, host)
 
+    /** System settings screen where the user picks m1ca as the autofill service. */
+    fun autofillSettingsIntent(): Intent =
+        Intent(android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE)
+            .setData(Uri.parse("package:${context.packageName}"))
+
     // -----------------------------------------------------------------------
     // DevTools-grade inspect (CDP over the WebView devtools socket)
     // -----------------------------------------------------------------------

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<autofill-service xmlns:android="http://schemas.android.com/apk/res/android">
+    <compatibility-package android:name="android" />
+    <compatibility-package android:name="com.android.webview" />
+    <compatibility-package android:name="com.google.android.webview" />
+</autofill-service>

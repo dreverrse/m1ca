@@ -65,6 +65,20 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- System autofill provider: offers saved logins in WebView fields and
+             other apps through Android's autofill framework. -->
+        <service
+            android:name=".privacy.M1caAutofillService"
+            android:exported="true"
+            android:permission="android.permission.BIND_AUTOFILL_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.autofill"
+                android:resource="@xml/autofill_service" />
+        </service>
+
         <!-- Ephemeral cleanup service triggered when swiped away from Android Recents -->
         <service
             android:name=".privacy.SessionCleanupService"

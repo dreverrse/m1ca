@@ -214,6 +214,10 @@ Limits: IPv4 DNS packets only (the tun advertises an IPv4 resolver, so that is w
 
 **Full tunnel honesty:** `TunnelVpnService` holds the VPN slot, takes all IPv4 traffic, answers DNS through DoH and opens protected TCP sockets for outbound connections. It does not rewrite packets back into the tun (that needs full TCP sequence tracking); a half-done forwarder would corrupt streams, so that path is not shipped. Use it to hold the slot and observe connections, not as a proxy to a remote exit.
 
+**System autofill (gap 2, done):** `privacy/M1caAutofillService.kt` is a real `android.service.autofill.AutofillService` backed by `CredentialStore`. Manifest declares it with `BIND_AUTOFILL_SERVICE` and `@xml/autofill_service`; it offers up to 3 datasets for a page's web domain, and `onSaveRequest` stores what the user submits. UI: `controller.autofillSettingsIntent()` opens the system screen where m1ca is picked as the autofill service (one-time, user choice). The in-page JS fill stays for fields autofill does not mark.
+
+**Still not implemented:** account sync (needs a server) and WebExtension support (impossible on WebView).
+
 **Frontend wired — Antigravity:**
 - **Multimodal AI (§6)**: `AiChatScreen` now reads/compresses images & binary attachments asynchronously up to `M1caAiEngine.MAX_ATTACHMENT_BYTES` (4 MB) and dispatches via `controller.sendAiChatWithAttachment(...)` for OpenAI/Claude/Gemini/Hermes Vision while preserving text extraction for source/text files.
 - **DevTools CDP (§7)**: `PageXRayScreen` → `DevTools` tab wires `enableDevTools`, `devToolsDomTree`, `devToolsComputedStyle` (filterable), `devToolsEvaluate` (CDP Runtime REPL with Page JS fallback), and `devToolsNetworkCookies`, with strict `disableDevTools()` cleanup on tab switch and `DisposableEffect.onDispose`.
