@@ -72,11 +72,7 @@ class M1caAutofillService : AutofillService() {
         callback.onSuccess(response.build())
     }
 
-    override fun onSaveRequest(
-        request: SaveRequest,
-        cancellationSignal: CancellationSignal,
-        callback: SaveCallback
-    ) {
+    override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
         val structure = request.fillContexts.lastOrNull()?.structure
         if (structure == null) {
             callback.onSuccess()
