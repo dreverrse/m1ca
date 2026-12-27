@@ -441,7 +441,7 @@ class M1caBrowserController(
 
     // Reload / error recovery ----------------------------------------------------
 
-    fun reloadActiveTab() {
+    fun reloadActiveTabRobust() {
         val tab = activeTab ?: return
         if (tab.isHome) return
         if (tab.frozen) {

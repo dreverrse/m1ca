@@ -104,7 +104,8 @@ object UrlGuard {
         for (ch in s.lowercase(Locale.ROOT)) {
             sb.append(SUBSTITUTIONS[ch] ?: ch)
         }
-        return sb.replace("rn", "m").replace("vv", "w").toString().replace(Regex("[^a-z0-9]"), "")
+        val joined = sb.toString().replace("rn", "m").replace("vv", "w")
+        return joined.filter { it in 'a'..'z' || it in '0'..'9' }
     }
 
     /** Second-level label, e.g. paypal-login.secure.tk -> secure. */
