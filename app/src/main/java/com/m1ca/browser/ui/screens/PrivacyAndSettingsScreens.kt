@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import android.view.autofill.AutofillManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -707,8 +708,22 @@ fun SettingsScreen(
     val savedLogins = remember(loginsTick, showLoginsModal) { CredentialStore.all(context) }
     val containers = remember(containerTick, showContainersModal) { controller.containers() }
     val boostsCount = controller.boostStore.boosts.size
+    var systemAutofillActive by remember {
+        mutableStateOf(
+            runCatching { context.getSystemService(AutofillManager::class.java)?.hasEnabledAutofillServices() == true }
+                .getOrDefault(false)
+        )
+    }
     var smartDark by remember(rev) { mutableStateOf(cfg.smartWebDarkMode) }
     var bionicDefault by remember(rev) { mutableStateOf(cfg.bionicReadingEnabled) }
+
+    val autofillSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        systemAutofillActive = runCatching {
+            context.getSystemService(AutofillManager::class.java)?.hasEnabledAutofillServices() == true
+        }.getOrDefault(false)
+    }
 
     fun syncSettingsDohSoon() {
         scope.launch {
@@ -920,8 +935,9 @@ fun SettingsScreen(
             ) { showDnsModal = true }
             IosDivider()
             IosGroupRow(
-                title = tr("Login Tersimpan (AES-256)", "Saved Logins (AES-256)"),
-                subtitle = if (savedLogins.isEmpty()) tr("Terenkripsi di AndroidKeyStore", "Encrypted in AndroidKeyStore") else "${savedLogins.size} ${tr("akun tersimpan", "saved account(s)")}",
+                title = tr("Login Tersimpan & Autofill", "Saved Logins & Autofill"),
+                subtitle = (if (savedLogins.isEmpty()) tr("Terenkripsi AES-256", "AES-256 encrypted") else "${savedLogins.size} ${tr("akun tersimpan", "saved account(s)")}") +
+                    if (systemAutofillActive) " • ${tr("Autofill Sistem AKTIF", "System Autofill ON")}" else "",
                 glyph = IconsaxGlyph.LOCK,
                 iconTint = M1caColors.Emerald
             ) { showLoginsModal = true }
@@ -1418,13 +1434,24 @@ fun SettingsScreen(
     if (showLoginsModal) {
         var revealedKey by remember { mutableStateOf<String?>(null) }
         GlassModal(
-            title = "Saved Logins",
-            subtitle = "Encrypted with AndroidKeyStore AES-256-GCM. Never synced to any cloud.",
+            title = tr("Login Tersimpan & Autofill", "Saved Logins & Autofill"),
+            subtitle = tr("Terenkripsi AndroidKeyStore AES-256-GCM. Tidak pernah disinkronkan ke cloud.", "Encrypted with AndroidKeyStore AES-256-GCM. Never synced to any cloud."),
             onDismiss = { showLoginsModal = false }
         ) {
+            // System Android AutofillService Picker (§11 gap 2)
+            GlassButton(
+                text = if (systemAutofillActive) tr("Autofill Sistem Android: AKTIF", "Android System Autofill: ON") else tr("Aktifkan Autofill Sistem Android", "Enable Android System Autofill"),
+                onClick = {
+                    runCatching { autofillSettingsLauncher.launch(controller.autofillSettingsIntent()) }
+                },
+                glyph = if (systemAutofillActive) IconsaxGlyph.TICK_CIRCLE else IconsaxGlyph.LOCK,
+                variant = if (systemAutofillActive) GlassButtonVariant.SecondaryGlass else GlassButtonVariant.PrimaryWhite,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(12.dp))
             if (savedLogins.isEmpty()) {
                 Text(
-                    "No saved logins yet. Sign in on any site and tap Save when m1ca offers to remember your credentials.",
+                    tr("Belum ada login tersimpan. Masuk ke situs mana pun lalu ketuk Simpan saat m1ca menawarkannya.", "No saved logins yet. Sign in on any site and tap Save when m1ca offers to remember your credentials."),
                     style = MaterialTheme.typography.bodyMedium
                 )
             } else {
@@ -1477,7 +1504,7 @@ fun SettingsScreen(
                 }
             }
             Spacer(Modifier.height(14.dp))
-            GlassButton("Done", { showLoginsModal = false }, Modifier.fillMaxWidth(), variant = GlassButtonVariant.PrimaryWhite)
+            GlassButton(tr("Selesai", "Done"), { showLoginsModal = false }, Modifier.fillMaxWidth(), variant = GlassButtonVariant.PrimaryWhite)
         }
     }
 }

@@ -237,6 +237,7 @@ Limits: IPv4 DNS packets only (the tun advertises an IPv4 resolver, so that is w
   - `BrowserViewScreen` Page Tools & `SettingsScreen` wire Container Profiles (`containers`, `createContainer`, `deleteContainer`, `assignActiveTabToContainer`), Site Boosts (`addBoost`, `removeBoost`, `setBoostEnabled`, `reapplyBoostsInActiveTab`), and Per-Tab Mute (`toggleMuteActiveTab`, `isActiveTabMuted`) with badges on Chrome Tab Cards.
   - `PrivacyDashboardScreen` wires `controller.buildPrivacyReport()` (Copy + Android Share) and `controller.tunnelConsentIntent()` / `startTunnel()` / `stopTunnel()` / `isTunnelActive()`.
   - Bilingual `M1caStrings` (Bahasa Indonesia & English) + Ask-style Pro AI (multi-turn `callProviderText` up to 1024 tokens, Master AI toggle, Context Awareness, local AI Memory, Agent Checkpoints, Research Brief, Checkpoint Rewind & Retry) live in `design/M1caStrings.kt` and `ui/screens/AiScreens.kt`.
+  - **System AutofillService (§11 gap 2)**: `SettingsScreen` → **Saved Logins & Autofill** displays live `AutofillManager.hasEnabledAutofillServices()` state and launches `controller.autofillSettingsIntent()` via `ActivityResultContracts.StartActivityForResult`.
 
 ---
 
