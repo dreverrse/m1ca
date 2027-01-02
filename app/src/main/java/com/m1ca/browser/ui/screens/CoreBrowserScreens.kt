@@ -77,11 +77,13 @@ import com.m1ca.browser.design.JetBrainsMonoFamily
 import com.m1ca.browser.design.M1caColors
 import com.m1ca.browser.design.M1caLogoBadge
 import com.m1ca.browser.design.M1caLogoMark
+import com.m1ca.browser.design.M1caMotionTokens
 import com.m1ca.browser.design.M1caRadius
 import com.m1ca.browser.design.M1caSpacing
 import com.m1ca.browser.design.SearchEngineBadge
 import com.m1ca.browser.design.SmokedGlassBox
 import com.m1ca.browser.design.WeatherConditionIcon
+import com.m1ca.browser.design.rememberReducedMotion
 import com.m1ca.browser.design.springClickable
 import com.m1ca.browser.design.tr
 import com.m1ca.browser.privacy.ContainerStore
@@ -98,6 +100,8 @@ import com.m1ca.browser.ui.components.GlassCapsule
 import com.m1ca.browser.ui.components.GlassCard
 import com.m1ca.browser.ui.components.GlassModal
 import com.m1ca.browser.ui.components.GlassSearchBar
+import com.m1ca.browser.ui.components.M1caBorderBeam
+import com.m1ca.browser.ui.components.M1caBorderBeamVariant
 import com.m1ca.browser.ui.navigation.M1caScreen
 
 private val AI_PLACEHOLDER_PROMPTS = listOf(
@@ -301,7 +305,15 @@ fun HomeScreen(
 
             Spacer(Modifier.height(26.dp))
 
-            // Centered Clean Solid Search Bar with Clickable Engine Switcher + AI Typewriter Placeholder
+            // Centered Clean Solid Search Bar with Libraries.dev line beam when actively querying
+            val reducedMotion = rememberReducedMotion()
+            M1caBorderBeam(
+                active = isSearchFocused && searchQuery.isNotBlank(),
+                variant = M1caBorderBeamVariant.LINE,
+                cornerRadius = M1caRadius.capsule,
+                strength = 0.8f,
+                modifier = Modifier.fillMaxWidth()
+            ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -408,9 +420,14 @@ fun HomeScreen(
                     }
                 }
             }
+            }
 
-            // Inline Search Engine Switcher (opens directly below search bar when engine icon is tapped)
-            AnimatedVisibility(visible = showEnginePicker) {
+            // Inline Search Engine Switcher (asymmetric Transitions.dev open/close curve)
+            AnimatedVisibility(
+                visible = showEnginePicker,
+                enter = M1caMotionTokens.dropdownEnter(reducedMotion),
+                exit = M1caMotionTokens.dropdownExit(reducedMotion)
+            ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Spacer(Modifier.height(10.dp))
                     Row(
@@ -808,7 +825,7 @@ fun TransparentSearchOverlay(
                 }
 
                 if (matchingBookmarks.isNotEmpty()) {
-                    item { Text("BOOKMARKS", style = MaterialTheme.typography.labelSmall) }
+                    item { Text("Bookmarks", style = MaterialTheme.typography.labelMedium) }
                     items(matchingBookmarks) { bm ->
                         GlassCard(
                             contentPadding = PaddingValues(12.dp),
@@ -830,7 +847,7 @@ fun TransparentSearchOverlay(
                 }
 
                 if (matchingHistory.isNotEmpty()) {
-                    item { Text("SESSION HISTORY", style = MaterialTheme.typography.labelSmall) }
+                    item { Text("Session history", style = MaterialTheme.typography.labelMedium) }
                     items(matchingHistory) { h ->
                         GlassCard(
                             contentPadding = PaddingValues(12.dp),
@@ -881,10 +898,11 @@ fun BrowserViewScreen(
     ) {
         // Non-overlapping solid pill top toolbar — never covers Google search input or website headers,
         // and smoothly auto-hides while typing inside a webpage!
+        val browserReducedMotion = rememberReducedMotion()
         AnimatedVisibility(
             visible = !controller.immersiveMode && !(isKeyboardOpen && !controller.isFindBarVisible),
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically()
+            enter = M1caMotionTokens.panelEnter(browserReducedMotion),
+            exit = M1caMotionTokens.panelExit(browserReducedMotion)
         ) {
             BrowserToolbar(
                 displayUrl = if (tab == null || tab.isHome) "" else (tab.currentHost ?: tab.url),

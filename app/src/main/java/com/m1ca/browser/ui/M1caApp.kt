@@ -55,8 +55,10 @@ import com.m1ca.browser.browser.M1caBrowserController
 import com.m1ca.browser.design.IconsaxGlyph
 import com.m1ca.browser.design.JetBrainsMonoFamily
 import com.m1ca.browser.design.M1caColors
+import com.m1ca.browser.design.M1caMotionTokens
 import com.m1ca.browser.design.M1caStrings
 import com.m1ca.browser.design.M1caTheme
+import com.m1ca.browser.design.rememberReducedMotion
 import com.m1ca.browser.design.tr
 import com.m1ca.browser.privacy.SitePermissions
 import com.m1ca.browser.privacy.UrlResolver
@@ -197,6 +199,8 @@ fun M1caApp(
             return@M1caTheme
         }
 
+        val reducedMotion = rememberReducedMotion()
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -208,8 +212,8 @@ fun M1caApp(
             AnimatedContent(
                 targetState = currentScreen,
                 transitionSpec = {
-                    (fadeIn(tween(170)) + slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it / 32 })
-                        .togetherWith(fadeOut(tween(120)))
+                    M1caMotionTokens.pageEnter(reducedMotion)
+                        .togetherWith(M1caMotionTokens.pageExit(reducedMotion))
                 },
                 label = "m1caScreen",
                 modifier = Modifier.fillMaxSize()
@@ -306,8 +310,8 @@ fun M1caApp(
                 !(isAiScreen && isAiTyping)
             AnimatedVisibility(
                 visible = showNav,
-                enter = fadeIn(tween(150)) + slideInVertically(spring(0.82f, Spring.StiffnessMediumLow)) { it },
-                exit = fadeOut(tween(120)) + slideOutVertically { it },
+                enter = M1caMotionTokens.sheetEnter(reducedMotion),
+                exit = M1caMotionTokens.sheetExit(reducedMotion),
                 modifier = Modifier.align(Alignment.BottomCenter)
             ) {
                 FloatingNavigation(
@@ -328,8 +332,8 @@ fun M1caApp(
             // Zero-Glitch Translucent Frosted Search Overlay
             AnimatedVisibility(
                 visible = controller.isSearchOverlayOpen,
-                enter = fadeIn(tween(170)) + slideInVertically(spring(0.84f, Spring.StiffnessMedium)) { -it / 16 },
-                exit = fadeOut(tween(130)) + slideOutVertically { -it / 16 },
+                enter = M1caMotionTokens.modalEnter(reducedMotion),
+                exit = M1caMotionTokens.modalExit(reducedMotion),
                 modifier = Modifier.fillMaxSize()
             ) {
                 TransparentSearchOverlay(

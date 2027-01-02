@@ -70,10 +70,16 @@ import com.m1ca.browser.design.IconsaxIcon
 import com.m1ca.browser.design.JetBrainsMonoFamily
 import com.m1ca.browser.design.M1caColors
 import com.m1ca.browser.design.M1caLogoMark
+import com.m1ca.browser.design.M1caMatrixLoader
+import com.m1ca.browser.design.M1caMotionTokens
 import com.m1ca.browser.design.M1caRadius
 import com.m1ca.browser.design.M1caSpacing
 import com.m1ca.browser.design.SmokedGlassBox
+import com.m1ca.browser.design.rememberReducedMotion
 import com.m1ca.browser.design.springClickable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import java.util.Locale
 
 @Composable
@@ -86,9 +92,10 @@ fun GlassCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val reducedMotion = rememberReducedMotion()
     val border by animateColorAsState(
         targetValue = if (highlighted) M1caColors.GlassBorderStrong else M1caColors.GlassBorder,
-        animationSpec = tween(160),
+        animationSpec = tween(M1caMotionTokens.duration(M1caMotionTokens.DURATION_QUICK, reducedMotion), easing = M1caMotionTokens.EaseSmoothOut),
         label = "cardBorder"
     )
     val shape = RoundedCornerShape(cornerRadius)
@@ -117,14 +124,15 @@ fun GlassCapsule(
     contentPadding: PaddingValues = PaddingValues(horizontal = 13.dp, vertical = 7.dp),
     content: @Composable () -> Unit
 ) {
+    val reducedMotion = rememberReducedMotion()
     val bg by animateColorAsState(
         targetValue = if (selected) M1caColors.SkyBlue else M1caColors.SmokeGlass,
-        animationSpec = tween(160),
+        animationSpec = tween(M1caMotionTokens.duration(M1caMotionTokens.DURATION_QUICK, reducedMotion), easing = M1caMotionTokens.EaseSmoothOut),
         label = "capBg"
     )
     val border by animateColorAsState(
         targetValue = if (selected) M1caColors.SkyBlue else M1caColors.GlassBorder,
-        animationSpec = tween(160),
+        animationSpec = tween(M1caMotionTokens.duration(M1caMotionTokens.DURATION_QUICK, reducedMotion), easing = M1caMotionTokens.EaseSmoothOut),
         label = "capBorder"
     )
     val shape = RoundedCornerShape(M1caRadius.capsule)
@@ -150,9 +158,11 @@ fun GlassButton(
     modifier: Modifier = Modifier,
     glyph: Char? = null,
     variant: GlassButtonVariant = GlassButtonVariant.PrimaryWhite,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    isLoading: Boolean = false
 ) {
     val shape = RoundedCornerShape(M1caRadius.capsule)
+    val interactive = enabled && !isLoading
     val bg = when {
         !enabled -> M1caColors.SmokeGlassSubtle
         variant == GlassButtonVariant.PrimaryWhite -> M1caColors.SkyBlue
@@ -175,7 +185,7 @@ fun GlassButton(
     SmokedGlassBox(
         modifier = modifier
             .clip(shape)
-            .springClickable(enabled = enabled, onClick = onClick),
+            .springClickable(enabled = interactive, onClick = onClick),
         shape = shape,
         surfaceColor = bg,
         borderColor = border,
@@ -188,7 +198,10 @@ fun GlassButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            if (glyph != null) {
+            if (isLoading) {
+                M1caMatrixLoader(size = 15.dp, tint = fg)
+                Spacer(Modifier.width(8.dp))
+            } else if (glyph != null) {
                 IconsaxIcon(glyph = glyph, size = 16.dp, tint = fg)
                 Spacer(Modifier.width(7.dp))
             }
@@ -210,19 +223,20 @@ fun GlassToggle(
     title: String? = null,
     subtitle: String? = null
 ) {
+    val reducedMotion = rememberReducedMotion()
     val trackBg by animateColorAsState(
         targetValue = if (checked) M1caColors.Emerald else M1caColors.CanvasDeep,
-        animationSpec = tween(160),
+        animationSpec = tween(M1caMotionTokens.duration(M1caMotionTokens.DURATION_QUICK, reducedMotion), easing = M1caMotionTokens.EaseSmoothOut),
         label = "toggleTrack"
     )
     val thumbColor by animateColorAsState(
         targetValue = Color.White,
-        animationSpec = tween(160),
+        animationSpec = tween(M1caMotionTokens.duration(M1caMotionTokens.DURATION_QUICK, reducedMotion)),
         label = "toggleThumb"
     )
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 20.dp else 2.dp,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        animationSpec = if (reducedMotion) tween(1) else M1caMotionTokens.snappySpring(),
         label = "toggleOffset"
     )
 
@@ -542,10 +556,11 @@ fun FloatingNavigation(
                     .fillMaxSize()
                     .padding(horizontal = 10.dp)
             ) {
+                val reducedMotion = rememberReducedMotion()
                 val slotWidth = maxWidth / tabs.size
                 val dotCenterX by animateDpAsState(
                     targetValue = slotWidth * activeIdx + (slotWidth / 2) - 2.5.dp,
-                    animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                    animationSpec = if (reducedMotion) tween(1) else M1caMotionTokens.morphSpring(),
                     label = "navDotGlide"
                 )
 
@@ -557,12 +572,12 @@ fun FloatingNavigation(
                         val selected = tab == activeTab
                         val fg by animateColorAsState(
                             targetValue = if (selected) palette.dockActiveIcon else palette.dockInactiveIcon,
-                            animationSpec = tween(150),
+                            animationSpec = tween(M1caMotionTokens.duration(M1caMotionTokens.DURATION_QUICK, reducedMotion), easing = M1caMotionTokens.EaseSmoothOut),
                             label = "navIconTint"
                         )
                         val scale by animateFloatAsState(
-                            targetValue = if (selected) 1.07f else 0.96f,
-                            animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
+                            targetValue = if (selected && !reducedMotion) 1.07f else if (reducedMotion) 1f else 0.96f,
+                            animationSpec = if (reducedMotion) tween(1) else M1caMotionTokens.snappySpring(),
                             label = "navIconScale"
                         )
 
@@ -932,11 +947,23 @@ fun GlassBottomSheet(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val reducedMotion = rememberReducedMotion()
+    var entered by remember { mutableStateOf(reducedMotion) }
+    LaunchedEffect(Unit) { entered = true }
+    val slideProgress by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = M1caMotionTokens.duration(M1caMotionTokens.DURATION_FAST, reducedMotion),
+            easing = M1caMotionTokens.EaseSmoothOut
+        ),
+        label = "sheetEnter"
+    )
+
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0x55071226))
+                .background(Color(0x55071226).copy(alpha = 0.34f * slideProgress))
                 .clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss),
             contentAlignment = Alignment.BottomCenter
         ) {
@@ -945,6 +972,10 @@ fun GlassBottomSheet(
                 modifier = modifier
                     .fillMaxWidth()
                     .heightIn(max = 600.dp)
+                    .graphicsLayer {
+                        alpha = slideProgress
+                        translationY = (1f - slideProgress) * 64f
+                    }
                     .imePadding()
                     .clickable(remember { MutableInteractionSource() }, null, onClick = {}),
                 shape = shape,
@@ -996,12 +1027,30 @@ fun GlassModal(
     subtitle: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val reducedMotion = rememberReducedMotion()
+    var entered by remember { mutableStateOf(reducedMotion) }
+    LaunchedEffect(Unit) { entered = true }
+    val enterProgress by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = M1caMotionTokens.duration(M1caMotionTokens.DURATION_FAST, reducedMotion),
+            easing = M1caMotionTokens.EaseSmoothOut
+        ),
+        label = "modalEnter"
+    )
+    val modalScale = M1caMotionTokens.SCALE_LARGE + (1f - M1caMotionTokens.SCALE_LARGE) * enterProgress
+
     Dialog(onDismissRequest = onDismiss) {
         val shape = RoundedCornerShape(M1caRadius.lg)
         SmokedGlassBox(
             modifier = modifier
                 .fillMaxWidth()
                 .heightIn(max = 560.dp)
+                .graphicsLayer {
+                    alpha = enterProgress
+                    scaleX = modalScale
+                    scaleY = modalScale
+                }
                 .imePadding(),
             shape = shape,
             surfaceColor = M1caColors.SmokeGlassStrong,

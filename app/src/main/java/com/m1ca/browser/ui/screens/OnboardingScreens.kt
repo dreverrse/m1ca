@@ -51,9 +51,11 @@ import com.m1ca.browser.design.IconsaxGlyph
 import com.m1ca.browser.design.IconsaxIcon
 import com.m1ca.browser.design.M1caColors
 import com.m1ca.browser.design.M1caLogoBadge
+import com.m1ca.browser.design.M1caMotionTokens
 import com.m1ca.browser.design.M1caRadius
 import com.m1ca.browser.design.M1caSpacing
 import com.m1ca.browser.design.SmokedGlassBox
+import com.m1ca.browser.design.rememberReducedMotion
 import com.m1ca.browser.privacy.SearchEngine
 import com.m1ca.browser.ui.components.GlassButton
 import com.m1ca.browser.ui.components.GlassButtonVariant
@@ -67,8 +69,16 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun SplashScreen(onFinished: () -> Unit) {
-    var shown by remember { mutableStateOf(false) }
-    val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(500), label = "splash")
+    val reducedMotion = rememberReducedMotion()
+    var shown by remember { mutableStateOf(reducedMotion) }
+    val alpha by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = M1caMotionTokens.duration(M1caMotionTokens.DURATION_VERY_SLOW, reducedMotion),
+            easing = M1caMotionTokens.EaseSmoothOut
+        ),
+        label = "splash"
+    )
 
     LaunchedEffect(Unit) {
         shown = true

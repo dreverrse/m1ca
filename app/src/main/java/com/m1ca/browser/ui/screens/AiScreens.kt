@@ -73,6 +73,7 @@ import com.m1ca.browser.ai.AiChatMessage
 import com.m1ca.browser.ai.AiProvider
 import com.m1ca.browser.ai.CustomThemeSpec
 import com.m1ca.browser.ai.M1caAiEngine
+import com.m1ca.browser.ai.M1caGenUiParser
 import com.m1ca.browser.browser.M1caBrowserController
 import com.m1ca.browser.design.IconsaxGlyph
 import com.m1ca.browser.design.IconsaxIcon
@@ -81,8 +82,10 @@ import com.m1ca.browser.design.LoraSerifFamily
 import com.m1ca.browser.design.M1caColors
 import com.m1ca.browser.design.M1caLogoMark
 import com.m1ca.browser.design.M1caRadius
+import com.m1ca.browser.design.M1caSegmentedControl
 import com.m1ca.browser.design.M1caSpacing
 import com.m1ca.browser.design.M1caStrings
+import com.m1ca.browser.design.m1caErrorShake
 import com.m1ca.browser.design.springClickable
 import com.m1ca.browser.design.tr
 import com.m1ca.browser.privacy.AdBlockEngine
@@ -91,12 +94,18 @@ import com.m1ca.browser.privacy.PopupShield
 import com.m1ca.browser.privacy.RequestGate
 import com.m1ca.browser.privacy.StreamAdShield
 import com.m1ca.browser.privacy.TabIdentity
+import com.m1ca.browser.ui.components.AgentThinkingPanel
 import com.m1ca.browser.ui.components.GlassButton
 import com.m1ca.browser.ui.components.GlassButtonVariant
 import com.m1ca.browser.ui.components.GlassCapsule
 import com.m1ca.browser.ui.components.GlassCard
 import com.m1ca.browser.ui.components.GlassModal
 import com.m1ca.browser.ui.components.GlassToggle
+import com.m1ca.browser.ui.components.M1caBorderBeam
+import com.m1ca.browser.ui.components.M1caBorderBeamVariant
+import com.m1ca.browser.ui.components.M1caGenUiRenderer
+import com.m1ca.browser.ui.components.M1caOrbState
+import com.m1ca.browser.ui.components.MessageActionsBar
 import com.m1ca.browser.ui.navigation.M1caScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -557,7 +566,7 @@ fun AiChatScreen(
                             "\nActive Webpage (${M1caAiEngine.redactText(snap.title, 160)} — ${M1caAiEngine.redactText(snap.url, 160)}):\n${M1caAiEngine.redactedContext(snap)}"
                         } else ""
 
-                        val systemPrompt = "You are m1ca Pro AI, a fast, accurate, privacy-first browser assistant. $langInstr$memoryBlock$pageBlock"
+                        val systemPrompt = "You are m1ca Pro AI, a fast, accurate, privacy-first browser assistant. $langInstr$memoryBlock$pageBlock${M1caGenUiParser.CLOUD_PROMPT_HINT}"
                         val fullUserPrompt = if (recentHistory.isNotBlank()) {
                             "Recent conversation:\n$recentHistory\n\nCurrent user message:\n${M1caAiEngine.redactText(promptWithFile, 2800)}"
                         } else {
@@ -804,31 +813,28 @@ fun AiChatScreen(
                 items(visibleMessages, key = { it.id }) { msg ->
                     ClaudeChatEntry(
                         msg = msg,
-                        onCopy = {
+                        onCopy = { copyText ->
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("m1ca AI reply", msg.text))
+                            cm.setPrimaryClip(ClipData.newPlainText("m1ca AI reply", copyText))
                         },
                         onRetry = if (!msg.isUser && !isThinking) ({ retryFromAssistantMessage(msg.id) }) else null,
                         onRewind = if (!isThinking) ({ rewindToMessage(msg.id) }) else null,
-                        onOpenUrl = msg.actionUrl?.let { url -> { onOpenUrl(url) } }
+                        onPromptFollowUp = { followUp -> dispatchPrompt(followUp, null, AiComposerMode.CHAT) },
+                        onOpenUrl = onOpenUrl
                     )
                 }
                 if (isThinking) {
                     item {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(vertical = 4.dp)
-                        ) {
-                            M1caLogoMark(height = 12.dp, tint = M1caColors.SkyBlue)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = thinkingLabel.ifBlank { tr("Sedang berpikir…", "Thinking…") },
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontFamily = LoraSerifFamily,
-                                    color = M1caColors.TextSecondary
-                                )
-                            )
+                        val orbState = when (composerMode) {
+                            AiComposerMode.AGENT -> M1caOrbState.WORKING
+                            AiComposerMode.RESEARCH -> M1caOrbState.SEARCHING
+                            AiComposerMode.CHAT -> M1caOrbState.BREATHING
                         }
+                        AgentThinkingPanel(
+                            label = thinkingLabel.ifBlank { tr("Sedang berpikir…", "Thinking…") },
+                            orbState = orbState,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
                     }
                 }
             }
@@ -976,6 +982,7 @@ fun AiChatScreen(
                         }
                     },
                     enabled = themePromptInput.isNotBlank() && !controller.isGeneratingTheme,
+                    isLoading = controller.isGeneratingTheme,
                     glyph = IconsaxGlyph.BRUSH,
                     variant = GlassButtonVariant.PrimaryWhite,
                     modifier = Modifier.weight(1f)
@@ -1013,7 +1020,7 @@ fun AiChatScreen(
 
             if (controller.savedAiThemes.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
-                Text("${tr("TEMA TERSIMPAN", "SAVED THEMES")} (${controller.savedAiThemes.size})", style = MaterialTheme.typography.labelSmall)
+                Text("${tr("Tema tersimpan", "Saved themes")} (${controller.savedAiThemes.size})", style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.height(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     controller.savedAiThemes.forEach { theme ->
@@ -1056,7 +1063,7 @@ fun AiChatScreen(
                 placeholder = tr("cth. Jawab singkat, pakai poin, bahasa santai…", "e.g. Keep answers concise, bullet points, technical…")
             )
             Spacer(Modifier.height(10.dp))
-            Text(tr("BUKTI REDAKSI LOKAL", "LOCAL REDACTION PROOF"), style = MaterialTheme.typography.labelSmall)
+            Text(tr("Bukti redaksi lokal", "Local redaction proof"), style = MaterialTheme.typography.labelMedium)
             Spacer(Modifier.height(4.dp))
             Text(
                 text = diffText.take(650),
@@ -1116,10 +1123,11 @@ private fun ClaudeStarterCard(
 @Composable
 private fun ClaudeChatEntry(
     msg: AiChatMessage,
-    onCopy: () -> Unit,
+    onCopy: (String) -> Unit,
     onRetry: (() -> Unit)?,
     onRewind: (() -> Unit)?,
-    onOpenUrl: (() -> Unit)?
+    onPromptFollowUp: (String) -> Unit,
+    onOpenUrl: (String) -> Unit
 ) {
     if (msg.isUser) {
         Row(
@@ -1140,6 +1148,9 @@ private fun ClaudeChatEntry(
             }
         }
     } else {
+        val genUiDoc = remember(msg.id, msg.text, msg.meta) {
+            M1caGenUiParser.parse(msg.text, msg.meta)
+        }
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 M1caLogoMark(height = 11.dp, tint = M1caColors.SkyBlue)
@@ -1154,69 +1165,21 @@ private fun ClaudeChatEntry(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(Modifier.height(7.dp))
-            Text(
-                text = msg.text,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    color = M1caColors.TextPrimary,
-                    lineHeight = 23.sp
-                )
+            Spacer(Modifier.height(8.dp))
+            M1caGenUiRenderer(
+                doc = genUiDoc,
+                onOpenUrl = onOpenUrl,
+                onPromptAssistant = onPromptFollowUp,
+                onCopyText = onCopy
             )
             Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(M1caRadius.capsule))
-                        .clickable(onClick = onCopy)
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconsaxIcon(IconsaxGlyph.COPY, 13.dp, M1caColors.TextMuted)
-                    Spacer(Modifier.width(4.dp))
-                    Text(tr("Salin", "Copy"), style = MaterialTheme.typography.labelSmall)
-                }
-                if (onRetry != null) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(M1caRadius.capsule))
-                            .clickable(onClick = onRetry)
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconsaxIcon(IconsaxGlyph.REFRESH, 12.dp, M1caColors.TextMuted)
-                        Spacer(Modifier.width(4.dp))
-                        Text(tr("Ulangi", "Retry"), style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                if (onRewind != null) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(M1caRadius.capsule))
-                            .clickable(onClick = onRewind)
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconsaxIcon(IconsaxGlyph.ARROW_LEFT, 12.dp, M1caColors.SkyBlue)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Rewind", style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.SkyBlue))
-                    }
-                }
-                if (!msg.actionLabel.isNullOrBlank() && onOpenUrl != null) {
-                    GlassCapsule(
-                        selected = true,
-                        onClick = onOpenUrl,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp)
-                    ) {
-                        Text(msg.actionLabel, style = MaterialTheme.typography.labelSmall.copy(color = M1caColors.OnWhite))
-                    }
-                }
-            }
+            MessageActionsBar(
+                onCopy = { onCopy(msg.text) },
+                onRetry = onRetry,
+                onRewind = onRewind,
+                actionLabel = msg.actionLabel,
+                onOpenUrl = msg.actionUrl?.let { url -> { onOpenUrl(url) } }
+            )
         }
     }
 }
@@ -1242,6 +1205,17 @@ private fun ClaudeComposer(
 ) {
     val canSend = (value.isNotBlank() || attachment != null) && !isBusy
     val shape = RoundedCornerShape(24.dp)
+    var errorShakeTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(attachment?.uri, attachment?.tooLarge) {
+        if (attachment?.tooLarge == true) errorShakeTick++
+    }
+    M1caBorderBeam(
+        active = isBusy,
+        variant = M1caBorderBeamVariant.ROTATE,
+        cornerRadius = 24.dp,
+        strength = 0.85f,
+        modifier = Modifier.fillMaxWidth()
+    ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1270,9 +1244,14 @@ private fun ClaudeComposer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .m1caErrorShake(errorShakeTick)
                     .clip(RoundedCornerShape(14.dp))
                     .background(M1caColors.Canvas)
-                    .border(0.6.dp, M1caColors.GlassBorder, RoundedCornerShape(14.dp))
+                    .border(
+                        0.6.dp,
+                        if (attachment.tooLarge) M1caColors.Danger.copy(alpha = 0.6f) else M1caColors.GlassBorder,
+                        RoundedCornerShape(14.dp)
+                    )
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1420,30 +1399,17 @@ private fun ClaudeComposer(
                 ) {
                     IconsaxIcon(IconsaxGlyph.BRUSH, 15.dp, M1caColors.SkyBlue)
                 }
-                listOf(
-                    AiComposerMode.CHAT to "Chat",
-                    AiComposerMode.AGENT to "Agent",
-                    AiComposerMode.RESEARCH to tr("Riset", "Research")
-                ).forEach { (m, label) ->
-                    val sel = mode == m
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(M1caRadius.capsule))
-                            .background(if (sel) M1caColors.SkyBlue else M1caColors.Canvas)
-                            .springClickable { onModeChange(m) }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = if (sel) M1caColors.OnWhite else M1caColors.TextSecondary,
-                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal
-                            ),
-                            maxLines = 1
-                        )
-                    }
-                }
+                M1caSegmentedControl(
+                    options = listOf(
+                        AiComposerMode.CHAT to "Chat",
+                        AiComposerMode.AGENT to "Agent",
+                        AiComposerMode.RESEARCH to tr("Riset", "Research")
+                    ),
+                    selected = mode,
+                    onSelect = onModeChange,
+                    modifier = Modifier.width(196.dp),
+                    height = 30.dp
+                )
             }
 
             Spacer(Modifier.width(8.dp))
@@ -1462,6 +1428,7 @@ private fun ClaudeComposer(
                 )
             }
         }
+    }
     }
 }
 

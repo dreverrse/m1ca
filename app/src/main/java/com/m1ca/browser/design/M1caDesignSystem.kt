@@ -269,6 +269,14 @@ object M1caRadius {
     val lg = 22.dp
     val sheet = 26.dp
     val capsule = 999.dp
+
+    /**
+     * Arc UI concentric corner radius helper:
+     * inner radius = (outer radius - padding), floored to a clean minimum so nested
+     * surfaces share a crisp visual curve.
+     */
+    fun concentric(outer: Dp, padding: Dp, minRadius: Dp = 6.dp): Dp =
+        (outer - padding).coerceAtLeast(minRadius)
 }
 
 @OptIn(ExperimentalTextApi::class)
@@ -294,14 +302,15 @@ val LoraSerifFamily: FontFamily = FontFamily(
 
 fun Modifier.springClickable(
     enabled: Boolean = true,
-    pressedScale: Float = 0.965f,
+    pressedScale: Float = M1caMotionTokens.SCALE_MEDIUM,
     onClick: () -> Unit
 ): Modifier = composed {
+    val reducedMotion = rememberReducedMotion()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (pressed && !reducedMotion) pressedScale else 1f,
+        animationSpec = M1caMotionTokens.snappySpring(),
         label = "springPressScale"
     )
     this
